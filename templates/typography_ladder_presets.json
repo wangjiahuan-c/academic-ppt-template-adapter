@@ -1,0 +1,123 @@
+{
+  "schema_version": "1.0.0",
+  "description": "Explainable typography, spacing, margin, figure, and WCAG 2.1 contrast ladders for academic PPT template adaptation.",
+  "presets": {
+    "16:9": {
+      "nominal_width_in": 13.333,
+      "nominal_height_in": 7.5,
+      "safe_margins_in": {
+        "left": 0.55,
+        "right": 0.55,
+        "top_header_reserved": 1.25,
+        "bottom_footer_reserved": 0.50
+      },
+      "title_pt_ladder": [28, 26, 24, 22],
+      "title_hard_floor_pt": 20,
+      "title_max_lines": 2,
+      "cover_title_pt_ladder": [38, 34, 30, 26],
+      "subtitle_pt_ladder": [18, 16, 15],
+      "section_title_pt_ladder": [34, 30, 26],
+      "col_header_pt_ladder": [18, 16, 15],
+      "body_l1_pt_ladder": [18, 16, 15, 14],
+      "body_l2_pt_ladder": [15, 14, 13, 12],
+      "body_recommended_floor_pt": 14,
+      "body_hard_floor_pt": 12,
+      "table_header_pt_ladder": [13, 12, 11],
+      "table_body_pt_ladder": [12, 11, 10.5],
+      "table_hard_floor_pt": 10,
+      "caption_pt_ladder": [11, 10.5, 10],
+      "footer_pt": 10,
+      "line_spacing_ladder": [1.20, 1.15, 1.10],
+      "space_after_pt_ladder": [8, 6, 4],
+      "max_bullets_per_panel": 5,
+      "max_words_per_content_slide_en": 95,
+      "max_chars_per_content_slide_zh": 165
+    },
+    "4:3": {
+      "nominal_width_in": 10.0,
+      "nominal_height_in": 7.5,
+      "safe_margins_in": {
+        "left": 0.45,
+        "right": 0.45,
+        "top_header_reserved": 1.20,
+        "bottom_footer_reserved": 0.48
+      },
+      "title_pt_ladder": [26, 24, 22, 20],
+      "title_hard_floor_pt": 19,
+      "title_max_lines": 2,
+      "cover_title_pt_ladder": [34, 30, 26, 24],
+      "subtitle_pt_ladder": [16, 15, 14],
+      "section_title_pt_ladder": [30, 26, 24],
+      "col_header_pt_ladder": [16, 15, 14],
+      "body_l1_pt_ladder": [16, 15, 14, 13],
+      "body_l2_pt_ladder": [14, 13, 12],
+      "body_recommended_floor_pt": 13.5,
+      "body_hard_floor_pt": 12,
+      "table_header_pt_ladder": [12, 11, 10.5],
+      "table_body_pt_ladder": [11, 10.5, 10],
+      "table_hard_floor_pt": 9.5,
+      "caption_pt_ladder": [10.5, 10, 9.5],
+      "footer_pt": 9.5,
+      "line_spacing_ladder": [1.18, 1.14, 1.08],
+      "space_after_pt_ladder": [7, 5, 3],
+      "max_bullets_per_panel": 5,
+      "max_words_per_content_slide_en": 80,
+      "max_chars_per_content_slide_zh": 140
+    },
+    "16:10": {
+      "nominal_width_in": 12.8,
+      "nominal_height_in": 8.0,
+      "safe_margins_in": {
+        "left": 0.52,
+        "right": 0.52,
+        "top_header_reserved": 1.25,
+        "bottom_footer_reserved": 0.50
+      },
+      "title_pt_ladder": [28, 26, 24, 22],
+      "title_hard_floor_pt": 20,
+      "title_max_lines": 2,
+      "cover_title_pt_ladder": [36, 32, 28, 26],
+      "subtitle_pt_ladder": [18, 16, 15],
+      "section_title_pt_ladder": [32, 28, 26],
+      "col_header_pt_ladder": [17, 16, 15],
+      "body_l1_pt_ladder": [18, 16, 15, 14],
+      "body_l2_pt_ladder": [15, 14, 13, 12],
+      "body_recommended_floor_pt": 14,
+      "body_hard_floor_pt": 12,
+      "table_header_pt_ladder": [13, 12, 11],
+      "table_body_pt_ladder": [12, 11, 10.5],
+      "table_hard_floor_pt": 10,
+      "caption_pt_ladder": [11, 10.5, 10],
+      "footer_pt": 10,
+      "line_spacing_ladder": [1.20, 1.15, 1.10],
+      "space_after_pt_ladder": [8, 6, 4],
+      "max_bullets_per_panel": 5,
+      "max_words_per_content_slide_en": 95,
+      "max_chars_per_content_slide_zh": 165
+    }
+  },
+  "wcag_contrast": {
+    "normal_text_min_ratio": 4.5,
+    "large_text_min_ratio": 3.0,
+    "large_text_pt_threshold": 18.0,
+    "bold_large_text_pt_threshold": 14.0
+  },
+  "figure_rules": {
+    "max_aspect_distortion_ratio": 0.015,
+    "min_effective_dpi": 120,
+    "preferred_dpi": 200,
+    "min_gutter_in": 0.20,
+    "caption_height_in": 0.42,
+    "caption_gap_in": 0.06,
+    "safe_trim_padding_px": 10,
+    "safe_trim_bg_tolerance": 14
+  },
+  "consistency_thresholds": {
+    "max_title_left_drift_in": 0.12,
+    "max_title_top_drift_in": 0.12,
+    "max_title_size_drift_pt": 4.0,
+    "max_overlap_area_ratio": 0.02,
+    "max_notes_slide_jaccard": 0.78,
+    "min_edge_clearance_in": 0.10
+  }
+}

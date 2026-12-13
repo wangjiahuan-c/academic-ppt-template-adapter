@@ -1,0 +1,48 @@
+{
+  "case_id": "<exact case_id from /input/case.json>",
+  "status": "completed | partial | failed",
+  "status_reason": "<concise factual summary of completion state or remaining limitations>",
+  "mode": "migrate_deck | adapt_from_paper | normalize_deck | hybrid_migrate_and_enrich | build_clean_template",
+  "deliverables": {
+    "editable_pptx": "/app/output/presentation.pptx",
+    "exported_pdf": "/app/output/presentation.pdf",
+    "slide_previews": [
+      "/app/output/previews/slide_01.png"
+    ],
+    "contact_sheet": "/app/output/previews/deck_contact_sheet.png",
+    "evidence_map": "/app/output/evidence_map.json",
+    "change_log": "/app/output/change_log.json",
+    "consistency_audit": "/app/output/consistency_audit.json",
+    "render_verification": "/app/output/render_verification.json"
+  },
+  "template_adaptation_summary": {
+    "target_template": "<path>",
+    "starting_deck": "<path or null>",
+    "slide_count": 0,
+    "target_aspect_ratio": "16:9",
+    "target_master_inheritance_rate": 1.0,
+    "placeholder_adoption_rate": 0.0,
+    "font_substitutions": [],
+    "contrast_adjustments": 0
+  },
+  "evidence_mapping_summary": {
+    "slides_with_evidence_refs": 0,
+    "total_slides": 0,
+    "figure_crossref_mismatches": 0,
+    "ungrounded_metric_warnings": 0,
+    "evidence_map_path": "/app/output/evidence_map.json"
+  },
+  "render_and_version_record": {
+    "pptx_path": "/app/output/presentation.pptx",
+    "pdf_path": "/app/output/presentation.pdf",
+    "render_status": "verified | warnings | unavailable",
+    "slide_pdf_count_match": true,
+    "pdf_font_substitutions_detected": [],
+    "blank_slide_alerts": [],
+    "edge_bleed_alerts": [],
+    "tool_versions": {}
+  },
+  "sources": [],
+  "uncertainty": [],
+  "change_records": []
+}

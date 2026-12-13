@@ -1,0 +1,225 @@
+{
+  "_notice": "EXAMPLE / ILLUSTRATIVE ONLY — Minimal synthetic adaptation plan demonstrating the exact JSON contract consumed by scripts/plan_template_adaptation.py and scripts/adapt_and_build_deck.py. Not a formal competition answer.",
+  "plan_version": "1.0.0",
+  "case_id": "example-demo-001",
+  "mode": "adapt_from_paper",
+  "target_template_path": "/input/conference_template.potx",
+  "starting_deck_path": null,
+  "output_pptx_path": "/app/output/adapted_presentation.pptx",
+  "language": "bilingual",
+  "audience": "Domain Conference Track (10 min oral)",
+  "duration_minutes": 10,
+  "slide_count_target": 4,
+  "theme_adaptation": {
+    "background_mode": "light",
+    "aspect_ratio_label": "16:9",
+    "fonts": {
+      "latin_major": "Liberation Sans",
+      "latin_minor": "Liberation Sans",
+      "ea_major": "Noto Sans CJK SC",
+      "ea_minor": "Noto Sans CJK SC",
+      "width_factor": 1.04,
+      "substitutions": [
+        {
+          "slot": "latin_minor",
+          "requested": "Calibri",
+          "resolved": "Liberation Sans",
+          "status": "fallback_substituted",
+          "width_factor": 1.04
+        }
+      ]
+    },
+    "colors": {
+      "background": "F8FAFC",
+      "title": "1F2937",
+      "body": "111827",
+      "muted": "475569",
+      "accent": "1D4ED8",
+      "accent_secondary": "0F766E",
+      "surface": "EEF2F6",
+      "border": "CBD5E1",
+      "table_header_bg": "1D4ED8",
+      "table_header_fg": "FFFFFF",
+      "table_row_alt_bg": "EFF6FF",
+      "chart_palette": ["1D4ED8", "0F766E", "B45309", "6D28D9"]
+    }
+  },
+  "footer_policy": {
+    "enabled": true,
+    "footer_text": "Illustrative Academic Template Adaptation Example",
+    "show_slide_number": true,
+    "skip_cover_slide_number": true,
+    "date_text": null
+  },
+  "slides": [
+    {
+      "slide_number": 1,
+      "source_slide_index": null,
+      "role": "cover",
+      "target_layout_index": 0,
+      "target_layout_name": "Title Slide",
+      "title": "Atomic-Layer Confinement Stabilizes Catalytic Interfaces",
+      "subtitle": "Illustrative Example Talk · 中英双语模板适配示意",
+      "metadata_lines": ["Example Author et al. | Synthetic Demo Paper (2026)"],
+      "bullets": [],
+      "columns": [],
+      "figures": [],
+      "tables": [],
+      "charts": [],
+      "typography_override": {},
+      "speaker_notes": {
+        "delivery_points": ["Introduce the core scientific bottleneck in 45 seconds."],
+        "transition": "Move to quantitative motivation on Slide 2.",
+        "evidence_anchor": "demo_paper.pdf p.1 Title & Abstract",
+        "qa_backup": "Clarify reactor operating window (240-300 C, 5.0 MPa)."
+      },
+      "evidence_refs": [
+        {
+          "source_file": "demo_paper.pdf",
+          "locator": "p.1 Title/Abstract",
+          "figure_or_table_id": null,
+          "quoted_metrics": ["94.2%", "120 h"],
+          "claim_type": "background"
+        }
+      ],
+      "uncertainty_notes": ["Illustrative synthetic values only."]
+    },
+    {
+      "slide_number": 2,
+      "source_slide_index": null,
+      "role": "text_and_figure",
+      "target_layout_index": 3,
+      "target_layout_name": "Two Content",
+      "title": "Fig. 1: Confinement Raises Selectivity to 94.2% at 280 °C",
+      "subtitle": null,
+      "bullets": [
+        {
+          "level": 0,
+          "bold_prefix": "Primary Gain:",
+          "text": "Selectivity increases from 68.5% to 94.2% (n = 12, p < 0.001)."
+        },
+        {
+          "level": 0,
+          "bold_prefix": "稳定性表现：",
+          "text": "120 h 连续测试后活性保留率达到 97.8%。"
+        }
+      ],
+      "figures": [
+        {
+          "figure_id": "Fig. 1",
+          "source_path": "/app/work/extracted_pdf_figures/demo_paper_p02_img01.png",
+          "caption": "Fig. 1: Selectivity comparison across catalyst formulations (n = 12).",
+          "source_citation": "demo_paper.pdf p.2",
+          "crop_mode": "safe_trim",
+          "bbox_norm": null,
+          "is_schematic": false
+        }
+      ],
+      "tables": [],
+      "charts": [],
+      "typography_override": {},
+      "speaker_notes": {
+        "delivery_points": ["Point directly to the rightmost bar in Fig. 1 and explain error-bar width."],
+        "transition": "Next summarize full numerical metrics in Table 1.",
+        "evidence_anchor": "demo_paper.pdf p.2 Fig. 1",
+        "qa_backup": "Error bars denote ±1 SD across n = 12 independent runs."
+      },
+      "evidence_refs": [
+        {
+          "source_file": "demo_paper.pdf",
+          "locator": "p.2 Sec. 3.1 Fig. 1",
+          "figure_or_table_id": "Fig. 1",
+          "quoted_metrics": ["94.2%", "68.5%", "97.8%", "n = 12"],
+          "claim_type": "main_result"
+        }
+      ],
+      "uncertainty_notes": []
+    },
+    {
+      "slide_number": 3,
+      "source_slide_index": null,
+      "role": "table_data",
+      "target_layout_index": 5,
+      "target_layout_name": "Title Only",
+      "title": "Table 1: Native Editable Performance Summary",
+      "bullets": [
+        {
+          "level": 0,
+          "bold_prefix": "Key Trade-off:",
+          "text": "Simultaneous improvement in conversion (24.8%) and selectivity (94.2%)."
+        }
+      ],
+      "figures": [],
+      "tables": [
+        {
+          "table_id": "Table 1",
+          "headers": ["Catalyst", "Conv. (%)", "Selectivity (%)", "120 h Retention (%)"],
+          "rows": [
+            ["Baseline", "14.2 ± 0.4", "68.5 ± 0.8", "71.6"],
+            ["Proposed", "24.8 ± 0.3", "94.2 ± 0.4", "97.8"]
+          ],
+          "caption": "Table 1: Quantitative catalytic metrics at 280 °C, 5.0 MPa.",
+          "source_citation": "demo_paper.pdf p.1 Table 1"
+        }
+      ],
+      "charts": [],
+      "typography_override": {},
+      "speaker_notes": {
+        "delivery_points": ["Highlight that Table 1 remains a native editable PowerPoint table styled with target theme colors."],
+        "transition": "Conclude with limitations and takeaways on Slide 4.",
+        "evidence_anchor": "demo_paper.pdf p.1 Table 1",
+        "qa_backup": "GC-TCD/FID calibration uncertainty is ±0.4%."
+      },
+      "evidence_refs": [
+        {
+          "source_file": "demo_paper.pdf",
+          "locator": "p.1 Table 1",
+          "figure_or_table_id": "Table 1",
+          "quoted_metrics": ["24.8 ± 0.3%", "94.2 ± 0.4%"],
+          "claim_type": "main_result"
+        }
+      ],
+      "uncertainty_notes": []
+    },
+    {
+      "slide_number": 4,
+      "source_slide_index": null,
+      "role": "limitations",
+      "target_layout_index": 1,
+      "target_layout_name": "Title and Content",
+      "title": "Limitations & Next Steps",
+      "bullets": [
+        {
+          "level": 0,
+          "bold_prefix": "Scale Boundary:",
+          "text": "Validated in fixed-bed quartz lab reactor; pilot-scale heat-transfer behavior remains untested."
+        },
+        {
+          "level": 0,
+          "bold_prefix": "Feed Purity:",
+          "text": "Sulfur-tolerance under industrial flue-gas impurities requires future evaluation."
+        }
+      ],
+      "figures": [],
+      "tables": [],
+      "charts": [],
+      "typography_override": {},
+      "speaker_notes": {
+        "delivery_points": ["Be explicit about scope limits to strengthen scientific credibility."],
+        "transition": "Thank the audience and invite questions.",
+        "evidence_anchor": "demo_paper.pdf Discussion/Limitations",
+        "qa_backup": "Pilot-scale thermal management modeling is underway."
+      },
+      "evidence_refs": [
+        {
+          "source_file": "demo_paper.pdf",
+          "locator": "p.2 Limitations",
+          "figure_or_table_id": null,
+          "quoted_metrics": [],
+          "claim_type": "limitation"
+        }
+      ],
+      "uncertainty_notes": ["Pilot-scale performance not directly measured in source paper."]
+    }
+  ]
+}

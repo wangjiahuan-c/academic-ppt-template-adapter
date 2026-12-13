@@ -1,0 +1,182 @@
+{
+  "schema_version": "1.0.0",
+  "description": "Metric-compatible Latin and CJK font fallback registry for cross-platform PPTX template adaptation and LibreOffice headless rendering.",
+  "width_factor_note": "width_factor_vs_source > 1.0 means the fallback font is wider than the requested font at the same point size; layout planner multiplies measured widths by this factor to prevent post-substitution line overflow.",
+  "latin_fonts": {
+    "Calibri": {
+      "category": "sans-serif",
+      "fallbacks": [
+        {"name": "Carlito", "width_factor": 1.00, "metric_compatible": true},
+        {"name": "Liberation Sans", "width_factor": 1.04, "metric_compatible": false},
+        {"name": "Noto Sans", "width_factor": 1.05, "metric_compatible": false},
+        {"name": "DejaVu Sans", "width_factor": 1.12, "metric_compatible": false}
+      ]
+    },
+    "Calibri Light": {
+      "category": "sans-serif",
+      "fallbacks": [
+        {"name": "Carlito", "width_factor": 1.01, "metric_compatible": true},
+        {"name": "Noto Sans", "width_factor": 1.05, "metric_compatible": false},
+        {"name": "Liberation Sans", "width_factor": 1.04, "metric_compatible": false},
+        {"name": "DejaVu Sans", "width_factor": 1.12, "metric_compatible": false}
+      ]
+    },
+    "Aptos": {
+      "category": "sans-serif",
+      "fallbacks": [
+        {"name": "Carlito", "width_factor": 1.01, "metric_compatible": false},
+        {"name": "Noto Sans", "width_factor": 1.03, "metric_compatible": false},
+        {"name": "Liberation Sans", "width_factor": 1.03, "metric_compatible": false},
+        {"name": "DejaVu Sans", "width_factor": 1.11, "metric_compatible": false}
+      ]
+    },
+    "Aptos Display": {
+      "category": "sans-serif",
+      "fallbacks": [
+        {"name": "Carlito", "width_factor": 1.02, "metric_compatible": false},
+        {"name": "Noto Sans", "width_factor": 1.04, "metric_compatible": false},
+        {"name": "Liberation Sans", "width_factor": 1.03, "metric_compatible": false},
+        {"name": "DejaVu Sans", "width_factor": 1.11, "metric_compatible": false}
+      ]
+    },
+    "Arial": {
+      "category": "sans-serif",
+      "fallbacks": [
+        {"name": "Liberation Sans", "width_factor": 1.00, "metric_compatible": true},
+        {"name": "Arimo", "width_factor": 1.00, "metric_compatible": true},
+        {"name": "Noto Sans", "width_factor": 1.02, "metric_compatible": false},
+        {"name": "DejaVu Sans", "width_factor": 1.09, "metric_compatible": false}
+      ]
+    },
+    "Helvetica": {
+      "category": "sans-serif",
+      "fallbacks": [
+        {"name": "Liberation Sans", "width_factor": 1.00, "metric_compatible": true},
+        {"name": "Nimbus Sans", "width_factor": 1.00, "metric_compatible": true},
+        {"name": "Arimo", "width_factor": 1.00, "metric_compatible": true},
+        {"name": "DejaVu Sans", "width_factor": 1.09, "metric_compatible": false}
+      ]
+    },
+    "Helvetica Neue": {
+      "category": "sans-serif",
+      "fallbacks": [
+        {"name": "Liberation Sans", "width_factor": 1.01, "metric_compatible": false},
+        {"name": "Noto Sans", "width_factor": 1.02, "metric_compatible": false},
+        {"name": "DejaVu Sans", "width_factor": 1.10, "metric_compatible": false}
+      ]
+    },
+    "Segoe UI": {
+      "category": "sans-serif",
+      "fallbacks": [
+        {"name": "Noto Sans", "width_factor": 1.02, "metric_compatible": false},
+        {"name": "Carlito", "width_factor": 1.00, "metric_compatible": false},
+        {"name": "Liberation Sans", "width_factor": 1.03, "metric_compatible": false},
+        {"name": "DejaVu Sans", "width_factor": 1.10, "metric_compatible": false}
+      ]
+    },
+    "Roboto": {
+      "category": "sans-serif",
+      "fallbacks": [
+        {"name": "Roboto", "width_factor": 1.00, "metric_compatible": true},
+        {"name": "Noto Sans", "width_factor": 1.03, "metric_compatible": false},
+        {"name": "Liberation Sans", "width_factor": 1.03, "metric_compatible": false},
+        {"name": "DejaVu Sans", "width_factor": 1.11, "metric_compatible": false}
+      ]
+    },
+    "Verdana": {
+      "category": "sans-serif",
+      "fallbacks": [
+        {"name": "DejaVu Sans", "width_factor": 1.00, "metric_compatible": false},
+        {"name": "Noto Sans", "width_factor": 0.94, "metric_compatible": false},
+        {"name": "Liberation Sans", "width_factor": 0.93, "metric_compatible": false}
+      ]
+    },
+    "Times New Roman": {
+      "category": "serif",
+      "fallbacks": [
+        {"name": "Liberation Serif", "width_factor": 1.00, "metric_compatible": true},
+        {"name": "Tinos", "width_factor": 1.00, "metric_compatible": true},
+        {"name": "Noto Serif", "width_factor": 1.04, "metric_compatible": false},
+        {"name": "DejaVu Serif", "width_factor": 1.12, "metric_compatible": false}
+      ]
+    },
+    "Cambria": {
+      "category": "serif",
+      "fallbacks": [
+        {"name": "Caladea", "width_factor": 1.00, "metric_compatible": true},
+        {"name": "Liberation Serif", "width_factor": 1.02, "metric_compatible": false},
+        {"name": "Noto Serif", "width_factor": 1.04, "metric_compatible": false},
+        {"name": "DejaVu Serif", "width_factor": 1.11, "metric_compatible": false}
+      ]
+    },
+    "Georgia": {
+      "category": "serif",
+      "fallbacks": [
+        {"name": "Gelasius", "width_factor": 1.00, "metric_compatible": true},
+        {"name": "Noto Serif", "width_factor": 1.02, "metric_compatible": false},
+        {"name": "Liberation Serif", "width_factor": 0.98, "metric_compatible": false},
+        {"name": "DejaVu Serif", "width_factor": 1.06, "metric_compatible": false}
+      ]
+    },
+    "Consolas": {
+      "category": "monospace",
+      "fallbacks": [
+        {"name": "Liberation Mono", "width_factor": 1.02, "metric_compatible": false},
+        {"name": "DejaVu Sans Mono", "width_factor": 1.05, "metric_compatible": false},
+        {"name": "Noto Sans Mono", "width_factor": 1.03, "metric_compatible": false}
+      ]
+    },
+    "Courier New": {
+      "category": "monospace",
+      "fallbacks": [
+        {"name": "Liberation Mono", "width_factor": 1.00, "metric_compatible": true},
+        {"name": "Cousine", "width_factor": 1.00, "metric_compatible": true},
+        {"name": "DejaVu Sans Mono", "width_factor": 1.02, "metric_compatible": false}
+      ]
+    }
+  },
+  "cjk_fonts": {
+    "Microsoft YaHei": {
+      "aliases": ["微软雅黑", "Microsoft YaHei UI"],
+      "category": "cjk-sans",
+      "fallbacks": [
+        {"name": "Noto Sans CJK SC", "width_factor": 1.00, "metric_compatible": true},
+        {"name": "Noto Sans SC", "width_factor": 1.00, "metric_compatible": true},
+        {"name": "Source Han Sans SC", "width_factor": 1.00, "metric_compatible": true},
+        {"name": "WenQuanYi Zen Hei", "width_factor": 1.02, "metric_compatible": false},
+        {"name": "WenQuanYi Micro Hei", "width_factor": 1.01, "metric_compatible": false},
+        {"name": "Droid Sans Fallback", "width_factor": 1.04, "metric_compatible": false}
+      ]
+    },
+    "SimHei": {
+      "aliases": ["黑体", "Heiti SC", "STHeiti", "PingFang SC", "DengXian", "等线", "Hiragino Sans GB"],
+      "category": "cjk-sans",
+      "fallbacks": [
+        {"name": "Noto Sans CJK SC", "width_factor": 1.00, "metric_compatible": true},
+        {"name": "Noto Sans SC", "width_factor": 1.00, "metric_compatible": true},
+        {"name": "Source Han Sans SC", "width_factor": 1.00, "metric_compatible": true},
+        {"name": "WenQuanYi Zen Hei", "width_factor": 1.02, "metric_compatible": false},
+        {"name": "WenQuanYi Micro Hei", "width_factor": 1.01, "metric_compatible": false},
+        {"name": "Droid Sans Fallback", "width_factor": 1.04, "metric_compatible": false}
+      ]
+    },
+    "SimSun": {
+      "aliases": ["宋体", "NSimSun", "Songti SC", "STSong", "FangSong", "仿宋", "KaiTi", "楷体"],
+      "category": "cjk-serif",
+      "fallbacks": [
+        {"name": "Noto Serif CJK SC", "width_factor": 1.00, "metric_compatible": true},
+        {"name": "Source Han Serif SC", "width_factor": 1.00, "metric_compatible": true},
+        {"name": "AR PL UMing CN", "width_factor": 1.02, "metric_compatible": false},
+        {"name": "Noto Sans CJK SC", "width_factor": 1.01, "metric_compatible": false},
+        {"name": "WenQuanYi Zen Hei", "width_factor": 1.03, "metric_compatible": false}
+      ]
+    }
+  },
+  "default_fallbacks_by_category": {
+    "sans-serif": ["Carlito", "Liberation Sans", "Noto Sans", "DejaVu Sans", "Arial"],
+    "serif": ["Caladea", "Liberation Serif", "Noto Serif", "DejaVu Serif", "Times New Roman"],
+    "monospace": ["Liberation Mono", "DejaVu Sans Mono", "Noto Sans Mono", "Consolas"],
+    "cjk-sans": ["Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "WenQuanYi Zen Hei", "WenQuanYi Micro Hei", "Microsoft YaHei", "SimHei"],
+    "cjk-serif": ["Noto Serif CJK SC", "Source Han Serif SC", "Noto Sans CJK SC", "WenQuanYi Zen Hei", "SimSun"]
+  }
+}
