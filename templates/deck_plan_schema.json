@@ -1,0 +1,192 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AcademicPPTTemplateAdaptationPlan",
+  "description": "Ergonomic slide-by-slide plan consumed by scripts/build_deck.py (v2.0). Supports pure-stdlib OOXML master/layout/placeholder inheritance, composite layouts (bullets + figures + tables/charts + KPI cards), inline scientific markup (**bold**, *italic*, _{sub}, ^{sup}), dark-mode figure backing cards, evidence provenance, and structured speaker notes.",
+  "type": "object",
+  "required": ["slides"],
+  "properties": {
+    "case_id": {"type": "string"},
+    "target_template_path": {"type": ["string", "null"]},
+    "starting_deck_path": {"type": ["string", "null"]},
+    "output_pptx_path": {"type": "string"},
+    "language": {"type": "string", "enum": ["zh", "en", "bilingual"]},
+    "audience": {"type": ["string", "null"]},
+    "duration_minutes": {"type": ["number", "null"]},
+    "slide_count_target": {"type": ["integer", "null"]},
+    "footer_policy": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean", "default": true},
+        "footer_text": {"type": "string"},
+        "show_slide_number": {"type": "boolean", "default": true},
+        "skip_cover_slide_number": {"type": "boolean", "default": true},
+        "date_text": {"type": ["string", "null"]}
+      }
+    },
+    "theme_override": {
+      "type": "object",
+      "description": "Optional font or color overrides; omitted fields inherit automatically from case_analysis.json template_spec."
+    },
+    "slides": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["slide_number", "role", "title"],
+        "properties": {
+          "slide_number": {"type": "integer", "minimum": 1},
+          "source_slide_index": {"type": ["integer", "null"]},
+          "role": {
+            "type": "string",
+            "enum": [
+              "cover", "section", "outline", "content", "two_column",
+              "text_and_figure", "figure_focus", "multi_figure",
+              "table_data", "chart_data", "figure_and_table",
+              "kpi_summary", "limitations", "conclusion", "references"
+            ]
+          },
+          "target_layout_index": {
+            "type": ["integer", "null"],
+            "description": "Optional explicit layout index from case_analysis.json; omitted automatically selects best matching template layout."
+          },
+          "title": {
+            "type": "string",
+            "description": "Assertion-evidence action title stating the slide's governing scientific claim (<=2 lines). Avoid lazy topic labels like 'Results'."
+          },
+          "subtitle": {"type": ["string", "null"]},
+          "metadata_lines": {"type": "array", "items": {"type": "string"}},
+          "bullets": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {"type": "string"},
+                {
+                  "type": "object",
+                  "required": ["text"],
+                  "properties": {
+                    "level": {"type": "integer", "minimum": 0, "maximum": 3},
+                    "bold_prefix": {"type": ["string", "null"]},
+                    "text": {"type": "string"}
+                  }
+                }
+              ]
+            }
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "heading": {"type": ["string", "null"]},
+                "bullets": {"type": "array"}
+              }
+            }
+          },
+          "kpi_cards": {
+            "type": "array",
+            "description": "2-4 high-impact quantitative callout cards (e.g., '+14.2%', 'p < 0.001') placed above body/exhibits.",
+            "items": {
+              "type": "object",
+              "required": ["value", "label"],
+              "properties": {
+                "value": {"type": "string"},
+                "label": {"type": "string"},
+                "detail": {"type": ["string", "null"]}
+              }
+            }
+          },
+          "figures": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["source_path"],
+              "properties": {
+                "figure_id": {"type": "string"},
+                "source_path": {"type": "string"},
+                "caption": {"type": "string"},
+                "source_citation": {"type": "string"},
+                "crop_mode": {"type": "string", "enum": ["none", "safe_trim", "bbox"]},
+                "bbox_norm": {"type": ["array", "null"]},
+                "is_schematic": {"type": "boolean", "default": false},
+                "no_backing": {"type": "boolean", "default": false}
+              }
+            }
+          },
+          "tables": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["headers", "rows"],
+              "properties": {
+                "table_id": {"type": "string"},
+                "headers": {"type": "array", "items": {"type": "string"}},
+                "rows": {"type": "array", "items": {"type": "array"}},
+                "highlight_row": {"type": ["integer", "null"], "description": "0-based data row index to highlight (e.g., proposed method)."},
+                "caption": {"type": ["string", "null"]},
+                "source_citation": {"type": ["string", "null"]}
+              }
+            }
+          },
+          "charts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["categories", "series"],
+              "properties": {
+                "chart_id": {"type": "string"},
+                "chart_type": {"type": "string", "enum": ["column_clustered", "bar_clustered", "line", "pie"]},
+                "title": {"type": ["string", "null"]},
+                "categories": {"type": "array", "items": {"type": "string"}},
+                "series": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["name", "values"],
+                    "properties": {
+                      "name": {"type": "string"},
+                      "values": {"type": "array", "items": {"type": ["number", "null"]}}
+                    }
+                  }
+                },
+                "caption": {"type": ["string", "null"]},
+                "source_citation": {"type": ["string", "null"]}
+              }
+            }
+          },
+          "typography_override": {"type": "object"},
+          "speaker_notes": {
+            "oneOf": [
+              {"type": "string"},
+              {
+                "type": "object",
+                "properties": {
+                  "pacing_seconds": {"type": ["integer", "null"]},
+                  "delivery_points": {"type": "array", "items": {"type": "string"}},
+                  "transition": {"type": "string"},
+                  "evidence_anchor": {"type": "string"},
+                  "qa_backup": {"type": "string"}
+                }
+              }
+            ]
+          },
+          "evidence_refs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["source_file", "locator"],
+              "properties": {
+                "source_file": {"type": "string"},
+                "locator": {"type": "string"},
+                "figure_or_table_id": {"type": ["string", "null"]},
+                "quoted_metrics": {"type": "array", "items": {"type": "string"}},
+                "attribution": {"type": ["string", "null"]},
+                "claim_type": {"type": "string"}
+              }
+            }
+          },
+          "uncertainty_notes": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    }
+  }
+}

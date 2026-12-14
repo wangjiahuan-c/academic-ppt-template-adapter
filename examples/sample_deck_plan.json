@@ -1,0 +1,79 @@
+{
+  "_example_notice": "ILLUSTRATIVE SYNTHETIC EXAMPLE ONLY — NOT A FORMAL BENCHMARK CASE OR PREPARED ANSWER.",
+  "case_id": "example_catalyst_talk",
+  "language": "en",
+  "audience": "Electrochemistry conference attendees",
+  "duration_minutes": 10,
+  "footer_policy": {
+    "enabled": true,
+    "footer_text": "Tandem Ag-Cu CO2 Reduction | Annual Catalysis Symposium",
+    "show_slide_number": true,
+    "skip_cover_slide_number": true
+  },
+  "slides": [
+    {
+      "slide_number": 1,
+      "role": "cover",
+      "title": "Tandem Ag-Cu Interfaces Boost CO_{2}-to-C_{2+} Selectivity to 78.4%",
+      "subtitle": "Operando Raman Evidence and 100-Hour Flow-Cell Validation",
+      "metadata_lines": ["A. Researcher, B. Scientist — Department of Chemical Engineering (Example)"],
+      "speaker_notes": {
+        "pacing_seconds": 45,
+        "delivery_points": ["State the governing takeaway upfront: decoupling *CO generation on Ag from C-C coupling on Cu raises C2+ Faradaic efficiency from 41.2% to 78.4%."],
+        "transition": "First, let us examine why single-metal Cu electrodes hit a kinetic selectivity ceiling.",
+        "evidence_anchor": "paper.pdf p.1 Abstract & Table 1",
+        "qa_backup": "Flow cell tested at -0.85 V vs RHE in 1 M KOH (n = 12 independent electrodes)."
+      },
+      "evidence_refs": [
+        {"source_file": "paper.pdf", "locator": "p.1 Abstract", "quoted_metrics": ["78.4%", "41.2%", "100 h"], "claim_type": "cover"}
+      ]
+    },
+    {
+      "slide_number": 2,
+      "role": "figure_and_table",
+      "title": "Tandem Ag-Cu Outperforms Bare Cu and Random Alloys Across All Metrics (Fig. 1 & Table 1)",
+      "kpi_cards": [
+        {"value": "78.4%", "label": "C_{2+} Faradaic Efficiency", "detail": "+37.2 pp vs Bare Cu"},
+        {"value": "312 mA/cm^{2}", "label": "Partial Current Density", "detail": "at -0.85 V vs RHE"},
+        {"value": "100 h", "label": "Continuous Durability", "detail": "94.1% retention (Fig. 2)"}
+      ],
+      "figures": [
+        {
+          "figure_id": "Fig. 1",
+          "source_path": "/app/work/extracted_pdf_figures/fig1_schematic.png",
+          "caption": "Fig. 1: Tandem Ag-Cu *CO spillover architecture (8.5 nm spacing)",
+          "source_citation": "paper.pdf p.2, Fig. 1",
+          "crop_mode": "safe_trim",
+          "is_schematic": true
+        }
+      ],
+      "tables": [
+        {
+          "table_id": "Table 1",
+          "headers": ["Catalyst", "FE C2+ (%)", "j (mA/cm2)", "Stability"],
+          "rows": [
+            ["Bare Cu (Baseline)", "41.2%", "145", "12 h"],
+            ["Ag-Cu Alloy (Prior)", "58.6%", "210", "28 h"],
+            ["Tandem Ag-Cu (Ours)", "78.4%", "312", "100 h"]
+          ],
+          "highlight_row": 2,
+          "caption": "Table 1: Performance benchmarks at -0.85 V vs RHE (n = 12)",
+          "source_citation": "paper.pdf p.5, Table 1"
+        }
+      ],
+      "speaker_notes": {
+        "pacing_seconds": 95,
+        "delivery_points": [
+          "Clarify that Fig. 1 on the left is a conceptual schematic illustrating 8.5 nm Ag-to-Cu *CO transport, not microscopy data.",
+          "Contrast the highlighted Tandem Ag-Cu row in Table 1 against both bare Cu and random alloy baselines."
+        ],
+        "transition": "Next, we examine long-term operational durability and carbonate crossover limitations.",
+        "evidence_anchor": "paper.pdf p.2 Fig. 1 & p.5 Table 1",
+        "qa_backup": "All baseline comparisons were measured under identical 1 M KOH electrolyte flow (20 sccm CO2)."
+      },
+      "evidence_refs": [
+        {"source_file": "paper.pdf", "locator": "p.2 Fig. 1 & p.5 Table 1", "figure_or_table_id": "Table 1", "quoted_metrics": ["78.4%", "312 mA/cm2", "100 h"], "attribution": "Ours vs Baseline", "claim_type": "results"}
+      ]
+    }
+  ]
+}

@@ -1,90 +1,59 @@
-# Academic PPT Template & Layout Adaptation Skill (`academic-ppt-template-adapter`)
+# `academic-ppt-template-adapter` (v2.0)
 
-An agent-ready Skill and deterministic Python OOXML toolkit for **Academic Presentation Template and Layout Adaptation** (built for Agentic Science Playground challenge `ppt-710fbc72`).
+A **zero-dependency, pure-Python standard library** Agent Skill for **Academic Presentation Template & Layout Adaptation** (`ppt-710fbc72` on Agentic Science Playground).
 
-It solves the real scientific slide-migration and template-compliance problem end-to-end:
-- **True Slide Master / Slide Layout / Placeholder Inheritance** (`.pptx` and `.potx`, clean OOXML sample-slide removal via `drop_rel`, zero `"Click to add text"` leaks)
-- **Collision-Free Geometry & Explainable Typography Ladder** (master logo/chrome avoidance via computed `safe_box`, Pillow + font-substitution `width_factor` overflow prediction, hard `12 pt` readability floor)
-- **Dark ↔ Light Theme Migration & Dual-Script Font Governance** (WCAG 2.1 contrast tokens across text/tables/charts, metric-compatible Latin & CJK fallback registry, explicit OOXML `a:latin` + `a:ea` + `a:cs` bindings)
-- **Zero-Distortion Figure Adaptation & Native Object Preservation** (`<= 1.5%` aspect distortion, axis-safe whitespace trimming, SVG/PDF 300 DPI rasterization, native editable PowerPoint tables & charts)
-- **Deck-Wide Batch Consistency (Slides 1..N) & Page-Level Evidence Mapping** (independent 12-dimension auditor with explicit `slides 1..3 vs 4..N` parity check, figure/table cross-reference bijection, numeric grounding, structured non-copy-paste speaker notes)
-- **Closed-Loop Export Render Verification** (isolated headless LibreOffice `.pptx` → `.pdf` → `.png` + `deck_contact_sheet.png`, text-layer recall, PDF font substitution diff, blank-slide & edge-bleed pixel QA)
+## Why v2.0?
 
----
+Standard PPTX skills depend on `python-pptx`, `lxml`, `Pillow`, or `PyMuPDF`—which crash immediately in restricted/sandboxed scientific containers that lack `python-pptx` or `pip`. **`academic-ppt-template-adapter` v2.0** replaces those brittle dependencies with a battle-tested **pure-stdlib OOXML engine (`scripts/ooxml_engine.py`)** verified against both `python-pptx` and **Microsoft PowerPoint 16.0** (zero repair prompts) and **LibreOffice Impress** headless PDF export.
 
-## Repository Layout
+## Key Capabilities
 
-```text
-.
-├── SKILL.md                                        # Agent Skill definition (YAML frontmatter + 7-step playbook)
-├── SUBMISSION.md                                   # Competition summary (好任务 / 好作品 / 好效果)
-├── GITHUB_URL.txt                                  # Public repository pointer
-├── README.md                                       # Standalone documentation
-├── LICENSE                                         # MIT License
-├── scripts/
-│   ├── __init__.py                                 # Shared geometry, WCAG 2.1 contrast, text metrics & IO helpers
-│   ├── inspect_case_and_env.py                     # Step 0: Harbor contract, asset classifier, toolchain & font discovery
-│   ├── inspect_template_ooxml.py                   # Step 1: Deep OOXML template inspector, .potx handler, safe_box & migration diff
-│   ├── extract_deck_and_sources.py                 # Step 2: Unified starting-deck + PDF paper/figure/metric extractor
-│   ├── plan_template_adaptation.py                 # Step 3: Layout planner, typography ladder solver & overflow preflight
-│   ├── adapt_and_build_deck.py                     # Step 4: True-inheritance OOXML PPTX builder/migrator + evidence/change logs
-│   ├── audit_consistency_and_evidence.py           # Step 5: Independent 12-dimension deck-wide consistency & evidence auditor
-│   ├── render_and_verify.py                        # Step 6: Headless LibreOffice PDF/PNG export & pixel/font parity verifier
-│   ├── package_result.py                           # Step 7: Dynamic Harbor output_contract result.json assembler (--early-save)
-│   └── self_test.py                                # Offline 4-scenario verification & Naive-vs-Skill A/B benchmark
-├── templates/
-│   ├── adaptation_plan_schema.json                 # Adaptation plan JSON schema
-│   ├── evidence_map_schema.json                    # Page-level evidence provenance schema
-│   ├── font_fallback_registry.json                 # Metric-compatible Latin & CJK fallback registry with width factors
-│   ├── typography_ladder_presets.json              # 16:9 / 4:3 / 16:10 typography, spacing, WCAG & figure presets
-│   └── result_contract_template.json               # Reference Harbor result.json contract
-├── references/
-│   ├── template_ooxml_inheritance_guide.md         # OOXML masters, layouts, .potx, master chrome, a:latin/a:ea
-│   ├── layout_typography_and_contrast_rules.md     # Typography ladder, 4-tier overflow rules, WCAG contrast, batch parity
-│   ├── figure_adaptation_and_evidence_rules.md     # Zero-distortion figures, native tables/charts, citation & evidence rules
-│   └── export_render_and_exception_playbook.md     # Export render QA, Harbor budget allocation, exception recovery matrix
-└── examples/
-    ├── minimal_walkthrough.md                      # Illustrative step-by-step CLI walkthrough (EXAMPLE ONLY)
-    └── sample_adaptation_plan.json                 # Illustrative JSON plan (EXAMPLE ONLY)
+1. **Zero-Dependency Pure-Stdlib OOXML Core**:
+   - Transparent `.potx` / `.ppsx` → `.pptx` conversion preserving all masters, layouts, themes, logos, and color maps byte-for-byte.
+   - Clean removal of pre-existing template sample slides + orphaned rels/overrides + `docProps/app.xml` slide-count repair.
+   - Automatic PowerPoint 16–compliant `notesMaster1.xml` injection paired with its own dedicated `ppt/theme/theme{N+1}.xml`.
+   - True `<p:ph>` placeholder inheritance across **all slides 1..N** (omitting `<a:xfrm>` when native layout geometry fits safely; keeping `<p:ph>` even on split text+figure slides).
+2. **Academic Typography, Contrast & Exhibits**:
+   - Explainable aspect-aware typography ladders (`16:9`, `4:3`, `16:10`) with a **hard 12 pt body floor** and font-substitution `width_factor` expansion guards.
+   - Dual-script Latin + CJK (`a:latin` + `a:ea` + `a:cs`) binding on every run, plus native inline scientific markup (`**bold**`, `*italic*`, `_{sub}`, `^{sup}`).
+   - WCAG 2.1 light/dark theme contrast adaptation (`>= 4.5:1` body, `>= 3.0:1` large titles) plus **automatic light backing cards behind figures on dark templates** so black-ink plots and transparent PNGs remain crisp.
+   - Zero-distortion figure scaling (`0.0%` distortion via pure-stdlib PNG/JPEG/GIF/BMP/WebP header parsing), poppler `pdftoppm -x -y -W -H` vector PDF figure cropping (`analyze_case.py crop-pdf`), composite layouts (KPI cards + bullets + figures + tables/charts), pure-stdlib native editable `<a:tbl>` tables, and pure-stdlib native editable `<c:chartSpace>` vector charts.
+3. **15-Dimension Independent Audit & Closed-Loop Export Verification**:
+   - Audits OOXML integrity, slides 1..3 vs 4..N master lineage parity, chrome collisions, overlaps, 12 pt floor, `a:ea` CJK fonts, WCAG contrast, image distortion/DPI, bijective Figure/Table references, numeric grounding, Assertion-Evidence ghost-deck titles, anti-boilerplate non-redundant speaker notes, editability, and headless LibreOffice `.pptx → .pdf → .png` parity (`pdftotext`, `pdffonts`, contact sheet, blank/edge-bleed checks).
+
+## Quick Start (4-Step Pipeline)
+
+```bash
+# 1. Unified environment, template OOXML, starting-deck & PDF/paper analysis
+python3 scripts/analyze_case.py --input-dir /input --work-dir /app/work --output-dir /app/output
+
+# 2. Preflight typography + pure-stdlib OOXML PPTX build + honest early checkpoint
+python3 scripts/build_deck.py --analysis /app/work/case_analysis.json --plan /app/work/deck_plan.json --work-dir /app/work --output-dir /app/output --early-save
+
+# 3. 15-dimension OOXML/evidence audit + headless LibreOffice PDF/PNG render QA
+python3 scripts/verify_deck.py --pptx /app/output/adapted_presentation.pptx --analysis /app/work/case_analysis.json --evidence-map /app/output/evidence_map.json --out /app/work/verification_report.json
+
+# 4. Finalize Harbor result.json & render_and_change_log.json
+python3 scripts/finalize_result.py --analysis /app/work/case_analysis.json --output-dir /app/output --work-dir /app/work --verification /app/work/verification_report.json --strict
 ```
 
----
+## Offline Reproducible Self-Test
 
-## Requirements & Installation
-
-- **Python**: 3.9+
-- **Required Python packages**:
-  ```bash
-  pip install python-pptx Pillow lxml
-  ```
-- **Recommended PDF & Rendering Tools** (preinstalled in Harbor containers):
-  ```bash
-  pip install pymupdf
-  # System packages (Linux): libreoffice-impress poppler-utils fontconfig fonts-crosextra-carlito fonts-liberation fonts-noto-cjk
-  ```
-
----
-
-## Quick Verification (Offline Self-Test & A/B Benchmark)
-
-Run the standalone verification suite (creates all temporary `.pptx`, `.potx`, `.pdf`, `.png` fixtures in an ephemeral temp directory and cleans up automatically):
+Runs 5 end-to-end synthetic scenarios—including a strict zero-third-party-library import blocker test and a fair Naive-vs-Skill A/B benchmark—using pure Python 3.9+ stdlib:
 
 ```bash
 python3 scripts/self_test.py
 ```
 
-Expected output includes:
-- **Scenario 1 (4:3 Light → 16:9 Dark Migration A/B Benchmark)**: Naive Baseline (`37.6 / 100`, 32 remediation items) vs Skill-Adapted (`100.0 / 100`, 0 remediation items, 100% target master inheritance across slides 1..N, 0 WCAG violations, 0 distorted images, 0 master logo collisions).
-- **Scenario 2 (PDF → `.potx` Template Adaptation)**: `.potx` conversion verified, sample slides removed cleanly, `100.0 / 100` audit score.
-- **Scenario 3 (7-Defect Injection Sensitivity)**: 7/7 injected template, layout, contrast, distortion, and citation defects detected.
-- **Scenario 4 (Render QA Pipeline)**: PDF→PNG rendering, contact-sheet creation, count/aspect parity, and pixel QA verified.
+## Repository Layout
 
----
-
-## Usage with an AI Agent
-
-Install this directory as a Skill (e.g., `/skills/weekly-skill/` in Harbor or your local agent skills folder). The Agent follows `SKILL.md` through Steps 0–7; see `examples/minimal_walkthrough.md` for a full command-by-command walkthrough.
+- `SKILL.md` — Agent skill entrypoint with strict YAML frontmatter and 4-step workflow.
+- `SUBMISSION.md` — Challenge submission report (`好任务` / `好作品` / `好效果`).
+- `scripts/` — `ooxml_engine.py`, `analyze_case.py`, `build_deck.py`, `verify_deck.py`, `finalize_result.py`, `self_test.py`, `__init__.py`.
+- `templates/` — JSON schemas (`deck_plan_schema.json`, `evidence_map_schema.json`, `result_contract_template.json`) & registries (`font_fallback_registry.json`, `typography_ladder_presets.json`).
+- `references/` — 4 focused engineering playbooks.
+- `examples/` — Illustrative walkthrough & synthetic `sample_deck_plan.json` *(EXAMPLE ONLY)*.
 
 ## License
 
-MIT License — see `LICENSE`.
+MIT License (see `LICENSE`).

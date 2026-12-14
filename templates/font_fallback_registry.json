@@ -1,7 +1,7 @@
 {
-  "schema_version": "1.0.0",
+  "schema_version": "2.0.0",
   "description": "Metric-compatible Latin and CJK font fallback registry for cross-platform PPTX template adaptation and LibreOffice headless rendering.",
-  "width_factor_note": "width_factor_vs_source > 1.0 means the fallback font is wider than the requested font at the same point size; layout planner multiplies measured widths by this factor to prevent post-substitution line overflow.",
+  "width_factor_note": "width_factor > 1.0 means the fallback font is wider than the requested font at the same point size; layout preflight multiplies text widths by this factor to prevent post-substitution line overflow.",
   "latin_fonts": {
     "Calibri": {
       "category": "sans-serif",
@@ -74,6 +74,24 @@
         {"name": "DejaVu Sans", "width_factor": 1.10, "metric_compatible": false}
       ]
     },
+    "Inter": {
+      "category": "sans-serif",
+      "fallbacks": [
+        {"name": "Inter", "width_factor": 1.00, "metric_compatible": true},
+        {"name": "Noto Sans", "width_factor": 1.02, "metric_compatible": false},
+        {"name": "Liberation Sans", "width_factor": 1.02, "metric_compatible": false},
+        {"name": "DejaVu Sans", "width_factor": 1.10, "metric_compatible": false}
+      ]
+    },
+    "Lato": {
+      "category": "sans-serif",
+      "fallbacks": [
+        {"name": "Lato", "width_factor": 1.00, "metric_compatible": true},
+        {"name": "Carlito", "width_factor": 1.01, "metric_compatible": false},
+        {"name": "Noto Sans", "width_factor": 1.04, "metric_compatible": false},
+        {"name": "Liberation Sans", "width_factor": 1.04, "metric_compatible": false}
+      ]
+    },
     "Roboto": {
       "category": "sans-serif",
       "fallbacks": [
@@ -137,7 +155,7 @@
   },
   "cjk_fonts": {
     "Microsoft YaHei": {
-      "aliases": ["微软雅黑", "Microsoft YaHei UI"],
+      "aliases": ["微软雅黑", "Microsoft YaHei UI", "PingFang SC", "Hiragino Sans GB", "STXihei"],
       "category": "cjk-sans",
       "fallbacks": [
         {"name": "Noto Sans CJK SC", "width_factor": 1.00, "metric_compatible": true},
@@ -149,7 +167,7 @@
       ]
     },
     "SimHei": {
-      "aliases": ["黑体", "Heiti SC", "STHeiti", "PingFang SC", "DengXian", "等线", "Hiragino Sans GB"],
+      "aliases": ["黑体", "Heiti SC", "STHeiti", "DengXian", "等线"],
       "category": "cjk-sans",
       "fallbacks": [
         {"name": "Noto Sans CJK SC", "width_factor": 1.00, "metric_compatible": true},
@@ -161,7 +179,7 @@
       ]
     },
     "SimSun": {
-      "aliases": ["宋体", "NSimSun", "Songti SC", "STSong", "FangSong", "仿宋", "KaiTi", "楷体"],
+      "aliases": ["宋体", "NSimSun", "Songti SC", "STSong", "FangSong", "仿宋", "KaiTi", "楷体", "STKaiti"],
       "category": "cjk-serif",
       "fallbacks": [
         {"name": "Noto Serif CJK SC", "width_factor": 1.00, "metric_compatible": true},

@@ -1,42 +1,46 @@
 {
   "case_id": "<exact case_id from /input/case.json>",
   "status": "completed | partial | failed",
-  "status_reason": "<concise factual summary of completion state or remaining limitations>",
-  "mode": "migrate_deck | adapt_from_paper | normalize_deck | hybrid_migrate_and_enrich | build_clean_template",
+  "status_reason": "<honest summary of achieved scope and any verified runtime limits>",
+  "mode": "migrate_deck | hybrid_migrate_and_enrich | adapt_from_paper | normalize_deck | build_clean_template",
   "deliverables": {
-    "editable_pptx": "/app/output/presentation.pptx",
-    "exported_pdf": "/app/output/presentation.pdf",
-    "slide_previews": [
-      "/app/output/previews/slide_01.png"
-    ],
+    "editable_pptx": "/app/output/<expected_pptx_name>",
+    "exported_pdf": "/app/output/<expected_pdf_name>",
+    "slide_previews": ["/app/output/previews/slide_01.png"],
     "contact_sheet": "/app/output/previews/deck_contact_sheet.png",
-    "evidence_map": "/app/output/evidence_map.json",
-    "change_log": "/app/output/change_log.json",
-    "consistency_audit": "/app/output/consistency_audit.json",
-    "render_verification": "/app/output/render_verification.json"
+    "evidence_map_json": "/app/output/evidence_map.json",
+    "evidence_map_md": "/app/output/evidence_map.md",
+    "speaker_notes_md": "/app/output/speaker_notes.md",
+    "render_and_change_log": "/app/output/render_and_change_log.json"
   },
   "template_adaptation_summary": {
     "target_template": "<path>",
-    "starting_deck": "<path or null>",
+    "converted_from_potx": false,
     "slide_count": 0,
     "target_aspect_ratio": "16:9",
+    "background_mode": "light | dark",
     "target_master_inheritance_rate": 1.0,
-    "placeholder_adoption_rate": 0.0,
-    "font_substitutions": [],
-    "contrast_adjustments": 0
+    "slides_1_to_3_inheritance_rate": 1.0,
+    "slides_4_to_n_inheritance_rate": 1.0,
+    "placeholder_adoption_rate": 1.0,
+    "font_substitutions": []
+  },
+  "consistency_summary": {
+    "audit_status": "pass | warn | fail",
+    "composite_score": 0.0,
+    "blocker_count": 0,
+    "ooxml_valid": true
   },
   "evidence_mapping_summary": {
-    "slides_with_evidence_refs": 0,
     "total_slides": 0,
+    "slides_with_evidence_refs": 0,
     "figure_crossref_mismatches": 0,
-    "ungrounded_metric_warnings": 0,
-    "evidence_map_path": "/app/output/evidence_map.json"
+    "ungrounded_metric_warnings": 0
   },
   "render_and_version_record": {
-    "pptx_path": "/app/output/presentation.pptx",
-    "pdf_path": "/app/output/presentation.pdf",
-    "render_status": "verified | warnings | unavailable",
+    "render_status": "pass | warn | fail | unavailable",
     "slide_pdf_count_match": true,
+    "aspect_ratio_match": true,
     "pdf_font_substitutions_detected": [],
     "blank_slide_alerts": [],
     "edge_bleed_alerts": [],

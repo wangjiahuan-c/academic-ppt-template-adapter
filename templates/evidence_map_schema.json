@@ -1,45 +1,33 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "SlideLevelEvidenceMap",
-  "description": "Page-level provenance linking every adapted slide to source paper/deck locators, figures, tables, numeric claims, and uncertainties.",
+  "title": "AcademicPPTPageEvidenceMap",
+  "description": "Page-level scientific provenance mapping linking every adapted slide to exact source files, pages/sections/slides, figures/tables, verified quantitative metrics, attribution, and explicit uncertainty.",
   "type": "object",
   "required": ["schema_version", "case_id", "output_pptx", "slides"],
   "properties": {
-    "schema_version": { "type": "string" },
-    "case_id": { "type": "string" },
-    "output_pptx": { "type": "string" },
-    "source_files": { "type": "array", "items": { "type": "string" } },
+    "schema_version": {"type": "string"},
+    "case_id": {"type": "string"},
+    "output_pptx": {"type": "string"},
+    "source_files": {"type": "array", "items": {"type": "string"}},
     "slides": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["slide_number", "title", "role", "target_layout", "evidence_refs"],
+        "required": ["slide_number", "title", "role", "target_layout", "master_inherited", "evidence_refs"],
         "properties": {
-          "slide_number": { "type": "integer" },
-          "source_slide_index": { "type": ["integer", "null"] },
-          "title": { "type": "string" },
-          "role": { "type": "string" },
-          "target_layout": { "type": "string" },
-          "master_inherited": { "type": "boolean" },
-          "claim_summary": { "type": "string" },
-          "evidence_refs": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "source_file": { "type": "string" },
-                "locator": { "type": "string" },
-                "figure_or_table_id": { "type": ["string", "null"] },
-                "quoted_metrics": { "type": "array", "items": { "type": "string" } },
-                "claim_type": { "type": "string" }
-              }
-            }
-          },
-          "figures_on_slide": { "type": "array", "items": { "type": "object" } },
-          "tables_on_slide": { "type": "array", "items": { "type": "object" } },
-          "charts_on_slide": { "type": "array", "items": { "type": "object" } },
-          "notes_evidence_anchor": { "type": "string" },
-          "uncertainty": { "type": "array", "items": { "type": "string" } }
+          "slide_number": {"type": "integer"},
+          "source_slide_index": {"type": ["integer", "null"]},
+          "title": {"type": "string"},
+          "role": {"type": "string"},
+          "target_layout": {"type": "string"},
+          "master_inherited": {"type": "boolean"},
+          "claim_summary": {"type": "string"},
+          "evidence_refs": {"type": "array"},
+          "figures_on_slide": {"type": "array"},
+          "tables_on_slide": {"type": "array"},
+          "charts_on_slide": {"type": "array"},
+          "notes_evidence_anchor": {"type": "string"},
+          "uncertainty": {"type": "array", "items": {"type": "string"}}
         }
       }
     }

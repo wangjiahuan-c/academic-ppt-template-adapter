@@ -1,55 +1,37 @@
-# Export Rendering QA, Budget Discipline & Exception Recovery Playbook
+# Export Rendering Verification, Budget Pacing & Exception Playbook
 
-This reference covers closed-loop PPTX ↔ PDF ↔ PNG verification, Harbor runtime budget management (`64 requests / 900 s / 16384 tokens`), and concrete failure-recovery actions.
+## 1. Closed-Loop Headless LibreOffice Export & Parity Checks
 
----
+`scripts/verify_deck.py` executes cross-format verification using standard Harbor CLI tools (`soffice`, `pdftoppm`, `pdfinfo`, `pdftotext`, `pdffonts`):
+1. **Isolated LibreOffice Export**: Invokes `soffice --headless --nologo --nofirststartwizard -env:UserInstallation=<tmp_uri> --convert-to pdf` so concurrent runs never hit profile locks.
+2. **Slide Previews & Contact Sheet**: Renders `previews/slide_01.png ... slide_NN.png` at 150 DPI via `pdftoppm` (primary) or `PyMuPDF`, and stitches `previews/deck_contact_sheet.png` (when Pillow is available).
+3. **Cross-Format Parity Checks**:
+   - Slide count parity (`pptx == pdf == png`) and aspect ratio parity (`|pdf_ar - pptx_ar| <= 0.05`).
+   - Per-slide PDF text-layer token recall via `pdftotext` (catches clipped frames or dropped glyphs).
+   - Actual exported PDF font inventory via `pdffonts` compared against PPTX requested fonts to expose any silent LibreOffice font substitution.
+   - Pixel-level blank/near-blank slide detection and 1.2% outer border edge-bleed checks.
 
-## 1. Closed-Loop Export Verification (`render_and_verify.py`)
-
-A `.pptx` that looks valid in XML can still fail catastrophically when exported to PDF or opened on another machine. Always run `render_and_verify.py` after building the deck:
-
-1. **Isolated Headless LibreOffice Conversion**:
-   - Runs `soffice --headless --nologo --nofirststartwizard -env:UserInstallation=file://<tmp_profile> --convert-to pdf` so parallel runs never contend on `~/.config/libreoffice`.
-   - If `soffice` is unavailable in the runtime, records `render_status: "unavailable"` honestly without fabricating PDFs or previews.
-2. **PNG Previews & Contact Sheet**:
-   - Renders every slide to `/app/output/previews/slide_01.png ... slide_NN.png` (`150 DPI`) via `PyMuPDF` (primary) or `pdftoppm` (fallback), plus a labeled `deck_contact_sheet.png`.
-3. **Six Parity & Visual Checks**:
-   - **Slide-to-PDF Count Parity**: `pptx_slides == pdf_pages == png_count`.
-   - **Aspect Ratio Parity**: Confirms PDF page dimensions match PPTX slide ratio (`<= 0.03` tolerance).
-   - **Text-Layer Preservation Recall**: Compares normalized text tokens on each PPTX slide against the exported PDF page text layer (`< 0.72` recall flags clipped boxes, hidden layers, or missing CJK glyphs).
-   - **Actual Font Substitution Audit**: Compares PPTX requested fonts against actual embedded PDF fonts (`PyMuPDF` `get_fonts()` / `pdffonts`) and records any substitution performed by LibreOffice in `render_verification.json`.
-   - **Blank / Near-Blank Slide Detection**: Flags slides with RGB pixel standard deviation `< 3.5` (catches white-on-white or dark-on-dark rendering bugs).
-   - **Edge-Bleed Detection**: Measures irregular non-background ink pixels in the outer `1.2%` border strip on all four edges (catches text or plots clipping off the slide canvas).
-
----
-
-## 2. Harbor Execution Budget Discipline (64 Requests / 900 s)
-
-Follow this disciplined request allocation so you finish reliably with verified previews and spare budget:
+## 2. Harbor Execution Budget Pacing (`64 requests / 900 seconds`)
 
 | Phase | Target Requests | Goal |
 |---|---|---|
-| Phase 0–1 (Inspect Env + Template OOXML) | 2–3 | Run `inspect_case_and_env.py` and `inspect_template_ooxml.py`; read `/input/task.md` and `/input/case.json`. |
-| Phase 2 (Extract Sources) | 2–4 | Run `extract_deck_and_sources.py`; inspect extracted text/figures/captions. |
-| Phase 3 (Plan & Preflight) | 2–4 | Draft/refine `adaptation_plan.json`; run `plan_template_adaptation.py` until `overflow_slide_numbers == []` and `wcag_pass == true`. |
-| Phase 4 (Build + Early Checkpoint!) | 2 | Run `adapt_and_build_deck.py` and `package_result.py --early-save` to persist valid editable `.pptx` + `result.json` early! |
-| Phase 5–6 (Audit + Render + Visual Inspect) | 3–6 | Run `audit_consistency_and_evidence.py` and `render_and_verify.py`; inspect `remediation_queue` + `deck_contact_sheet.png` + any flagged slide PNGs. |
-| Phase 7 (Surgical Fix + Final Package) | 2–6 | Fix ONLY flagged slides in `adaptation_plan.json`, rebuild, re-audit, re-render, and run final `package_result.py` (without `--early-save`). |
+| Step 1 (`analyze_case.py` + read `task.md`/`case.json`) | Requests 1–2 | Full env/template/deck/PDF analysis & constraint lock |
+| Planning & PDF Figure Cropping (`crop-pdf`) | Requests 3–4 | Read extracted paper text, crop vector figures, author `deck_plan.json` |
+| Step 2 (`build_deck.py --early-save`) | Request 5 | Build `.pptx` + `evidence_map` + `speaker_notes.md` + honest early `result.json` checkpoint |
+| Step 3 (`verify_deck.py` + inspect PNGs) | Requests 6–7 | 15-dim audit + LibreOffice PDF/PNG export + visual check |
+| Surgical Polish Loop (1–2 rounds max) | Requests 8–12 | Edit ONLY flagged slides in `deck_plan.json`, rebuild & re-verify |
+| Step 4 (`finalize_result.py --strict`) | Request 13 | Finalize `/app/output/result.json` & `/app/output/render_and_change_log.json` |
 
-Total typical budget: **13–25 requests** (~25–40% of the 64-request budget), leaving wide safety margin for complex PDFs or multi-round layout polish.
+## 3. Exception Recovery Matrix
 
----
-
-## 3. Exception & Edge-Case Recovery Matrix
-
-| Exception / Edge Case | Detection Signal | Required Recovery Action |
+| Runtime Exception | Detection | Deterministic Remediation |
 |---|---|---|
-| **`.potx` template input** | `converted_from_potx: true` in `template_spec.json` | Handled automatically via `ensure_openable_pptx()`; preserve original `.potx` filename in `sources` and log conversion in `change_log.json`. |
-| **Template lacks needed layout or placeholders** | `placeholder_fallback` in `change_log.json` | Select closest top-title layout (`Title Only` or `Title and Content`), place master-aligned frames strictly inside `safe_box`, delete unused prompt boxes, record fallback honestly. |
-| **Dark ↔ Light background polarity flip** | `background_polarity_flip: true` in `migration_diff` | Use `template_spec.json`'s WCAG-verified `resolved_colors` tokens uniformly across text, tables, charts, captions, and footers. Re-check `wcag_contrast_violations == 0`. |
-| **Missing Windows/macOS fonts (Calibri, YaHei, etc.)** | `status != "installed"` in `template_spec.json` | Apply metric-compatible Linux fallback (`Carlito`, `Liberation Sans`, `Noto Sans CJK SC`), apply `width_factor` expansion during preflight, write both `a:latin` and `a:ea`, and log substitution. |
-| **Text box overflow after adaptation** | `overflow_slide_numbers` non-empty or `predicted_overflow_frames > 0` | Never shrink below `12 pt`. Compress verbose prose into crisp bullets preserving exact numbers/units, move detail to `speaker_notes`, switch to `two_column`, or split into `(1/2)`/`(2/2)` slides. |
-| **Broken / missing figure file or unreadable SVG/PDF** | `figure_error` in `change_log.json` | Check alternate extracted path or render vector page via `PyMuPDF` at 300 DPI + `bbox_norm` crop; if source asset is genuinely missing/corrupt, never fabricate a fake chart — note missing source explicitly on slide & in `uncertainty`. |
-| **PDF is scanned / image-only (no text layer)** | `char_count == 0` in `source_inventory.json` | Run `tesseract` OCR (`ocr-tool`) on rendered PDF pages if installed; mark OCR-derived numbers in `uncertainty` for manual verification. |
-| **LibreOffice export fails or times out** | `render_status: "unavailable"` or `export.error` | Retry once with fresh temporary profile and check for corrupt embedded image; if still unavailable, set `status: "partial"`, keep full programmatic `consistency_audit.json`, and document exact stderr error in `uncertainty`. |
-| **Conflicting domain label vs actual paper content** | Mismatch between case label and `/input/*.pdf` | **Always treat actual input files and source paper as ground truth**; never fabricate numbers to match an erroneous label; note the discrepancy in `uncertainty`. |
+| `python-pptx` / `lxml` / `Pillow` / `PyMuPDF` absent | `analyze_case.py` | Handled natively — all core OOXML, PDF (`pdftotext`/`pdfimages`/`pdftoppm`), and audit scripts run on pure Python stdlib + poppler. Never fail or try `pip install`. |
+| `.potx` / `.ppsx` template | `ensure_openable_pptx()` | Automatically converts main presentation content-type into `/app/work/` while preserving masters/layouts/themes byte-for-byte. |
+| Template contains sample slides | `sample_slides_in_template > 0` | Automatically stripped cleanly with rels & `[Content_Types].xml` cleanup. |
+| No `.pptx`/`.potx` template in `/input` | `mode == "build_clean_template"` | `analyze_case.py` generates a clean pure-stdlib academic master template matching `task.md` aspect/theme cues and logs it in `uncertainty`. |
+| Missing layout or missing placeholder | `placeholder_fallback` | Uses best available layout, keeps native `<p:ph>` where possible, falls back cleanly inside `safe_box`, and records `placeholder_fallback` in `change_records`. |
+| Missing template fonts on Linux | `resolved_fonts` + `pdffonts` | Maps via `font_fallback_registry.json`, applies `width_factor`, binds `a:latin` + `a:ea`, and records substitutions in `result.json`. |
+| Encrypted or scanned PDF | `parse_status` / `char_count < 40` | Runs `tesseract` OCR automatically on scanned pages; if encrypted and unreadable, marks `failed_encrypted_pdf`, checks alternate inputs, and NEVER fabricates content. |
+| Broken/missing figure file | `_prepare_figure_file()` | Logs explicit `figure_error` in `change_records` & `uncertainty` without crashing deck build. |
+| `soffice` unavailable in runtime | `render_status == "unavailable"` | Keeps verified `.pptx` + 14-dim OOXML audit, sets honest `status: "partial"` in `result.json`, and discloses missing renderer in `uncertainty`. |

@@ -1,61 +1,31 @@
-# Layout Constraints, Explainable Typography Ladder & WCAG Contrast Rules
+# Layout, Typography Ladder, WCAG 2.1 Contrast & Batch Parity Rules
 
-This reference defines the deterministic rules governing content-box geometry, overflow resolution, font-size hierarchy, dark/light theme adaptation, and batch consistency across all slides `1..N`.
+## 1. Collision-Free Master Chrome `safe_box`
 
----
+`inspect_template_ooxml()` scans every `slideMaster*.xml` and `slideLayout*.xml` for non-placeholder shapes (top accent bars, corner logos, footers, sidebars — ignoring full-canvas backgrounds) and shrinks each layout's `safe_box` automatically so neither text nor exhibits collide with institutional branding.
 
-## 1. Explainable Typography & Spacing Ladder
+## 2. Explainable Typography & Spacing Ladder (12 pt Hard Floor)
 
-Never fix a text overflow by crushing font size to an unreadable 7–10 pt or silently deleting scientific qualifiers and numbers. Instead, step deterministically through the preset ladder (`templates/typography_ladder_presets.json`):
+Defined in `templates/typography_ladder_presets.json` per aspect ratio (`16:9`, `4:3`, `16:10`):
+- **Content Title (16:9)**: `26 → 24 → 22 → 20 pt` (hard floor `19 pt`, max `2` lines).
+- **Body Level 1 (16:9)**: `17 → 16 → 15 → 14 pt`, **hard floor `12 pt`** (never crush to 8–10 pt!).
+- **Line Spacing / Paragraph Gap**: `(1.18, 8 pt) → (1.14, 6 pt) → (1.10, 4 pt)`.
+- **Font Substitution Width Guard**: When a template font (`Calibri`, `Arial`, `Microsoft YaHei`) is substituted by a slightly wider installed Linux font (`Liberation Sans`, `DejaVu Sans`), preflight multiplies measured glyph widths by `width_factor` (e.g. `1.04–1.12`) so LibreOffice PDF export does not trigger surprise extra line wraps.
 
-| Element | 16:9 Ladder (pt) | 4:3 Ladder (pt) | Hard Readability Floor |
-|---|---|---|---|
-| Cover Title | `38 → 34 → 30 → 26` | `34 → 30 → 26 → 24` | `24 pt` |
-| Slide Title (≤ 2 lines) | `28 → 26 → 24 → 22` | `26 → 24 → 22 → 20` | `20 pt` (16:9) / `19 pt` (4:3) |
-| Column / Section Heading | `18 → 16 → 15` | `16 → 15 → 14` | `14 pt` |
-| Body Level-1 Bullets | `18 → 16 → 15 → 14` | `16 → 15 → 14 → 13` | `14 pt` recommended / **`12 pt` hard floor** |
-| Body Level-2 Sub-bullets | `15 → 14 → 13 → 12` | `14 → 13 → 12` | `12 pt` |
-| Native Table Header / Body | `13→11` / `12→10.5` | `12→10.5` / `11→10` | `10 pt` (16:9) / `9.5 pt` (4:3) |
-| Figure/Table Caption & Source | `11 → 10.5 → 10` | `10.5 → 10 → 9.5` | `9.5 pt` |
-| Footer & Slide Number | `10` | `9.5` | `9 pt` |
+## 3. 4-Tier Overflow Resolution Hierarchy (Never Brute-Force Shrink Below 12 pt)
 
-Spacing steps in tandem:
-- `line_spacing`: `1.20 → 1.15 → 1.10`
-- `space_after_pt`: `8 pt → 6 pt → 4 pt`
+When `build_deck.py` flags a slide in `preflight.overflow_slides`:
+1. **Tier 1 — Semantic Compression**: Trim filler prose into crisp assertion phrases while preserving 100% of quantitative numbers, units, sample sizes, and figure/table IDs.
+2. **Tier 2 — Offload Detail to Speaker Notes**: Move secondary derivations, experimental protocols, and caveats into `speaker_notes.delivery_points` / `qa_backup`.
+3. **Tier 3 — Spatial Restructure**: Convert 6+ bullets into a `two_column` layout or add a compact `kpi_cards` header strip.
+4. **Tier 4 — Split into Continuation Slides**: Split dense topics into `Claim Part 1 (1/2)` and `Claim Part 2 (2/2)` inheriting the exact same target layout.
 
----
+## 4. WCAG 2.1 Light/Dark Contrast & Dark-Mode Figure Backing Cards
 
-## 2. Four-Tier Overflow Resolution Hierarchy
+- `inspect_template_ooxml()` resolves `p:bgPr`, `p:bgRef`, and `p:clrMap` (`bg1`/`tx1`) to detect dark vs light templates accurately (`relative_luminance < 0.25` → `"dark"`).
+- Enforces **≥ 4.5:1** contrast for normal body/muted/table text and **≥ 3.0:1** for large titles/accents across slides, KPI cards, native tables, and native chart axes.
+- **Dark-Mode Figure Backing Cards**: Academic plots from papers typically use black axes/ticks on white or transparent PNG backgrounds. Placing a transparent black-ink PNG directly onto a `#0F172A` dark slide renders axes invisible. `OOXMLDeckBuilder` automatically adds a subtle rounded white backing card (`0.06 in` padding, `#CBD5E1` hairline border) behind figures on dark templates (`no_backing: true` disables this for dark-native photos).
 
-When `plan_template_adaptation.py` flags `needs_overflow_action: true` (meaning predicted height exceeds `98%` of container height even at the `14 pt` / `12 pt` ladder floor), resolve strictly in this order:
+## 5. Deck-Wide Batch Consistency (Slides 1..N Parity)
 
-1. **Concise Semantic Compression (Agent-Side)**: Rewrite verbose prose paragraphs into crisp, slide-ready bullet phrases (`bold_prefix` + short factual clause) while **preserving 100% of numbers, units, sample sizes, p-values, and key experimental conditions**. Move narrative background and transitional explanation into `speaker_notes`.
-2. **Layout Reflow**: Reassign dense single-column bullets (`>= 7` points) to `two_column`, or split a heavy text+figure slide into a concise `text_and_figure` slide plus a dedicated `figure_focus` or `table_data` slide if slide-count constraints permit.
-3. **Continuation Slide Split (`Title (1/2)` / `Title (2/2)`)**: When the slide budget allows and data cannot be compressed without losing scientific fidelity, split logically by sub-claim or dataset rather than violating the `12 pt` readability floor.
-4. **Honest Partial / Constraint Disclosure**: If a strict case slide-count cap prevents splitting AND full content still presses against the `12 pt` floor, keep all critical facts readable (`>= 12 pt`), place overflow backup details in `speaker_notes`, and record the constraint trade-off transparently in `uncertainty`.
-
----
-
-## 3. Dark ↔ Light Theme Migration & WCAG 2.1 Contrast Governance
-
-Migrating a legacy light-background deck (`#FFFFFF`) into a dark-background institutional template (`#0F172A`, `#1E293B`) — or vice versa — is one of the most frequent catastrophic failures when agents copy explicit `r.font.color.rgb` values verbatim.
-
-### Automated Color Token Resolution (`build_theme_color_tokens`)
-1. Resolves the target Slide Master & Slide Layout background hex (`p:bg` → `srgbClr` / `sysClr` / `schemeClr` resolved against `theme1.xml`).
-2. Computes relative luminance $L$ and classifies background mode (`dark` if $L < 0.25$, else `light`).
-3. Selects theme-anchored foreground tokens (`title`, `body`, `muted`, `accent`, `table_header_bg`, `table_header_fg`, `table_row_alt_bg`) verifying WCAG 2.1 contrast ratio:
-   $$\text{CR} = \frac{L_{\text{lighter}} + 0.05}{L_{\text{darker}} + 0.05}$$
-   - Normal body / table / caption text: **$\text{CR} \ge 4.5:1$** (target $\ge 7.0:1$ for primary body)
-   - Large title text ($\ge 18\text{ pt}$ or bold $\ge 14\text{ pt}$): **$\text{CR} \ge 3.0:1$** (target $\ge 5.5:1$)
-4. Applies contrast-safe colors uniformly across titles, bullets, table headers/cells, chart titles/axes/legends, captions, and footers.
-
----
-
-## 4. Deck-Wide Batch Consistency Contract (Slides 1..N)
-
-To prevent the classic "cover + first 3 slides adapted, slides 4..N left stale" bug, every deck is checked across ALL slides (`1..N`) and explicitly split-audited (`slides_1_to_3` vs `slides_4_to_n`):
-- **100% target master/layout lineage** on every slide `1..N`.
-- **Title alignment drift**: `max(left) - min(left) <= 0.12 in`, `max(top) - min(top) <= 0.12 in`, `max(size) - min(size) <= 4.0 pt` across content slides (`2..N`).
-- **Uniform footer & monotonic slide numbering**: Present on all non-cover slides (skipping cover if policy specifies), never duplicated, never colliding with `safe_box`.
-- **Consistent typography palette**: Prefer ≤ 2 Latin + ≤ 2 East Asian font families across the entire deck.
-- **Zero leftover template sample slides or prompt strings** (`"Click to add..."`, `"Lorem ipsum"`).
+Every slide `1..N` is audited equally, explicitly reporting `slides_1_to_3_inheritance_rate` vs `slides_4_to_n_inheritance_rate`, title `(left, top)` coordinate drift (`<= 0.14 in`), uniform footer text, and monotonic slide numbers (`2 / N ... N / N`).
