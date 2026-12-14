@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -111,8 +112,179 @@ def build_theme_adaptation(template_spec: Dict[str, Any], override: Optional[Dic
     return ta
 
 
+def evaluate_slide_count_alignment(slides: List[Dict[str, Any]], contract: Dict[str, Any]) -> Dict[str, Any]:
+    actual = len(slides)
+    mode = contract.get("slide_count_mode") or "unspecified"
+    exact = contract.get("slide_count_exact")
+    mn = contract.get("slide_count_min")
+    mx = contract.get("slide_count_max")
+    # Backward compatibility if older analysis JSON only had slide_count_target
+    if mode == "unspecified" and contract.get("slide_count_target") is not None:
+        mode = "exact"
+        exact = int(contract["slide_count_target"])
+        mn = exact
+        mx = exact
+
+    def _richness(sl: Dict[str, Any]) -> int:
+        return (
+            len(sl.get("bullets") or [])
+            + sum(len(c.get("bullets") or []) for c in (sl.get("columns") or []))
+            + 3 * len(sl.get("figures") or [])
+            + 3 * len(sl.get("tables") or [])
+            + 3 * len(sl.get("charts") or [])
+            + 2 * len(sl.get("kpi_cards") or [])
+        )
+
+    non_cover = [sl for sl in slides if (sl.get("role") != "cover" and sl.get("slide_number", 0) != 1)]
+    split_cands = [
+        {"slide_number": sl.get("slide_number"), "title": sl.get("title", ""), "richness": _richness(sl)}
+        for sl in sorted(non_cover, key=_richness, reverse=True)
+    ]
+    merge_cands = [
+        {"slide_number": sl.get("slide_number"), "title": sl.get("title", ""), "richness": _richness(sl)}
+        for sl in sorted(non_cover, key=_richness)
+    ]
+
+    ok = True
+    delta = 0
+    action = None
+    if mode == "exact" and exact is not None:
+        delta = int(exact) - actual
+        ok = (actual == int(exact))
+        if delta > 0:
+            action = f"Need +{delta} slide(s) to reach exact={exact}. Restructure by splitting dense slides or incorporating unused source evidence; do NOT clone blank slides."
+        elif delta < 0:
+            action = f"Need {delta} slide(s) to reach exact={exact}. Merge sparse slides while preserving all required exhibits."
+    elif mode == "max" and mx is not None:
+        ok = (actual <= int(mx))
+        delta = min(0, int(mx) - actual)
+        if not ok:
+            action = f"Exceeds max_slides={mx} by {actual - int(mx)}. Merge sparse slides while preserving evidence."
+    elif mode == "min" and mn is not None:
+        ok = (actual >= int(mn))
+        delta = max(0, int(mn) - actual)
+        if not ok:
+            action = f"Below min_slides={mn} by {delta}. Split dense slides using source evidence; do NOT clone blank slides."
+    elif mode == "range":
+        if mn is not None and actual < int(mn):
+            ok = False
+            delta = int(mn) - actual
+            action = f"Below min_slides={mn} (range {mn}..{mx}). Split dense slides using source evidence; do NOT clone blank slides."
+        elif mx is not None and actual > int(mx):
+            ok = False
+            delta = int(mx) - actual
+            action = f"Above max_slides={mx} (range {mn}..{mx}). Merge sparse slides while preserving evidence."
+
+    return {
+        "status": "ok" if ok else "mismatch",
+        "mode": mode,
+        "actual_slides": actual,
+        "exact_required": exact,
+        "min_allowed": mn,
+        "max_allowed": mx,
+        "delta": delta,
+        "split_candidates": split_cands[:4] if delta > 0 else [],
+        "merge_candidates": merge_cands[:4] if delta < 0 else [],
+        "action_required": action,
+    }
+
+
+def compute_source_disposition(slides: List[Dict[str, Any]], analysis: Dict[str, Any]) -> Dict[str, Any]:
+    """Track where every starting-deck slide and exhibit (image/table/chart) went in the planned deck."""
+    sd = analysis.get("starting_deck")
+    if not sd or not sd.get("slides"):
+        return {"has_starting_deck": False, "slide_mapping": [], "unaccounted_source_slides": [], "object_disposition": [], "missing_must_preserve_objects": []}
+
+    src_to_targets: Dict[int, List[int]] = {}
+    planned_figs: Dict[str, List[int]] = {}
+    planned_tbls: Dict[str, List[int]] = {}
+    planned_charts: Dict[str, List[int]] = {}
+
+    for pos, sl in enumerate(slides, start=1):
+        sn = sl.get("slide_number") or pos
+        idxs: List[int] = []
+        if isinstance(sl.get("source_slide_index"), int):
+            idxs.append(sl["source_slide_index"])
+        for si in sl.get("source_slide_indices") or []:
+            if isinstance(si, int) and si not in idxs:
+                idxs.append(si)
+        for ref in sl.get("evidence_refs") or []:
+            loc = str(ref.get("locator") or "")
+            for m in re.finditer(r"\bSlide\s+(\d+)\b", loc, re.IGNORECASE):
+                si = int(m.group(1))
+                if si not in idxs:
+                    idxs.append(si)
+        for si in idxs:
+            src_to_targets.setdefault(si, [])
+            if sn not in src_to_targets[si]:
+                src_to_targets[si].append(sn)
+        for f in sl.get("figures") or []:
+            fid = str(f.get("figure_id") or "")
+            if fid:
+                planned_figs.setdefault(fid.lower(), []).append(sn)
+        for t in sl.get("tables") or []:
+            tid = str(t.get("table_id") or "")
+            if tid:
+                planned_tbls.setdefault(tid.lower(), []).append(sn)
+        for c in sl.get("charts") or []:
+            cid = str(c.get("chart_id") or "")
+            if cid:
+                planned_charts.setdefault(cid.lower(), []).append(sn)
+
+    slide_mapping: List[Dict[str, Any]] = []
+    unaccounted: List[int] = []
+    obj_disp: List[Dict[str, Any]] = []
+    missing_objs: List[Dict[str, Any]] = []
+
+    for s_idx, ssl in enumerate(sd["slides"], start=1):
+        tgts = sorted(set(src_to_targets.get(s_idx, [])))
+        if len(tgts) == 1:
+            disp = "kept"
+        elif len(tgts) > 1:
+            disp = "split_into"
+        else:
+            disp = "unaccounted"
+            unaccounted.append(s_idx)
+        slide_mapping.append({
+            "source_slide": s_idx,
+            "source_title": ssl.get("title", ""),
+            "target_slides": tgts,
+            "disposition": disp,
+        })
+        for im in ssl.get("images") or []:
+            oid = str(im.get("figure_id") or "")
+            t_list = planned_figs.get(oid.lower(), [])
+            rec = {"kind": "image", "id": oid, "source_slide": s_idx, "target_slides": t_list, "status": "preserved" if t_list else "missing"}
+            obj_disp.append(rec)
+            if not t_list:
+                missing_objs.append(rec)
+        for tb in ssl.get("tables") or []:
+            oid = str(tb.get("table_id") or "")
+            t_list = planned_tbls.get(oid.lower(), [])
+            rec = {"kind": "table", "id": oid, "source_slide": s_idx, "target_slides": t_list, "status": "preserved" if t_list else "missing"}
+            obj_disp.append(rec)
+            if not t_list:
+                missing_objs.append(rec)
+        for ch in ssl.get("charts") or []:
+            oid = str(ch.get("chart_id") or "")
+            t_list = planned_charts.get(oid.lower(), [])
+            rec = {"kind": "chart", "id": oid, "source_slide": s_idx, "target_slides": t_list, "status": "preserved" if t_list else "missing"}
+            obj_disp.append(rec)
+            if not t_list:
+                missing_objs.append(rec)
+
+    return {
+        "has_starting_deck": True,
+        "source_slide_count": len(sd["slides"]),
+        "slide_mapping": slide_mapping,
+        "unaccounted_source_slides": unaccounted,
+        "object_disposition": obj_disp,
+        "missing_must_preserve_objects": missing_objs,
+    }
+
+
 def draft_plan_from_starting_deck(analysis: Dict[str, Any]) -> Dict[str, Any]:
-    """Scaffold a faithful migration plan from starting_deck WITHOUT generic robot filler notes."""
+    """Scaffold a faithful migration plan from starting_deck WITHOUT generic robot filler notes or blank slide cloning."""
     ts = analysis["template_spec"]
     sd = analysis.get("starting_deck")
     if not sd or not sd.get("slides"):
@@ -204,8 +376,11 @@ def draft_plan_from_starting_deck(analysis: Dict[str, Any]) -> Dict[str, Any]:
             "uncertainty_notes": [],
         })
 
+    alignment = evaluate_slide_count_alignment(planned, contract)
+    disposition = compute_source_disposition(planned, analysis)
+
     return {
-        "plan_version": "2.0.0",
+        "plan_version": "2.1.0",
         "case_id": contract["case_id"],
         "mode": analysis["assets"]["mode"],
         "target_template_path": ts["source_path"],
@@ -213,8 +388,14 @@ def draft_plan_from_starting_deck(analysis: Dict[str, Any]) -> Dict[str, Any]:
         "output_pptx_path": out_pptx,
         "language": contract.get("language") or ("zh" if has_cjk else "en"),
         "audience": contract.get("audience"),
+        "duration_seconds": contract.get("duration_seconds"),
         "duration_minutes": contract.get("duration_minutes"),
+        "slide_count_mode": contract.get("slide_count_mode", "unspecified"),
+        "slide_count_exact": contract.get("slide_count_exact"),
+        "slide_count_max": contract.get("slide_count_max"),
         "slide_count_target": contract.get("slide_count_target") or len(src_slides),
+        "slide_count_alignment": alignment,
+        "source_disposition": disposition,
         "footer_policy": {
             "enabled": True, "footer_text": deck_title[:56],
             "show_slide_number": True, "skip_cover_slide_number": True, "date_text": None,
@@ -271,7 +452,20 @@ def hydrate_and_preflight_plan(raw_plan: Dict[str, Any], analysis: Dict[str, Any
     plan.setdefault("mode", analysis["assets"]["mode"])
     plan.setdefault("target_template_path", ts["source_path"])
     plan.setdefault("starting_deck_path", analysis["assets"].get("starting_deck"))
-    plan.setdefault("output_pptx_path", str(out_dir / contract["expected_pptx_name"]))
+    expected_pptx_path = str(out_dir / contract["expected_pptx_name"])
+    if not plan.get("output_pptx_path") or (
+        Path(str(plan["output_pptx_path"])).name == "adapted_presentation.pptx"
+        and contract["expected_pptx_name"] != "adapted_presentation.pptx"
+    ):
+        plan["output_pptx_path"] = expected_pptx_path
+    if contract.get("audience") and not plan.get("audience"):
+        plan["audience"] = contract["audience"]
+    if contract.get("language") and not plan.get("language"):
+        plan["language"] = contract["language"]
+    if contract.get("duration_seconds") is not None and plan.get("duration_seconds") is None:
+        plan["duration_seconds"] = contract["duration_seconds"]
+    if contract.get("duration_minutes") is not None and plan.get("duration_minutes") is None:
+        plan["duration_minutes"] = contract["duration_minutes"]
     plan["theme_adaptation"] = build_theme_adaptation(ts, plan.get("theme_override"))
 
     aspect = ts["dimensions"]["aspect_ratio_label"]
@@ -366,14 +560,43 @@ def hydrate_and_preflight_plan(raw_plan: Dict[str, Any], analysis: Dict[str, Any
             "issues": issues,
         })
 
+    slide_count_alignment = evaluate_slide_count_alignment(plan.get("slides") or [], contract)
+    source_disposition = compute_source_disposition(plan.get("slides") or [], analysis)
+
+    pacing_vals: List[int] = []
+    for sl in plan.get("slides") or []:
+        sn_obj = sl.get("speaker_notes")
+        if isinstance(sn_obj, dict) and isinstance(sn_obj.get("pacing_seconds"), (int, float)):
+            pacing_vals.append(int(round(float(sn_obj["pacing_seconds"]))))
+    target_sec = contract.get("duration_seconds")
+    duration_alignment = {
+        "target_seconds": target_sec,
+        "planned_pacing_seconds": sum(pacing_vals) if pacing_vals else None,
+        "slides_with_pacing": len(pacing_vals),
+        "status": (
+            "ok"
+            if (target_sec is None or not pacing_vals or abs(sum(pacing_vals) - target_sec) <= max(15, int(target_sec * 0.10)))
+            else "mismatch"
+        ),
+    }
+
     preflight = {
         "slide_count": len(plan.get("slides") or []),
+        "expected_pptx_name": contract.get("expected_pptx_name"),
+        "actual_pptx_name": Path(str(plan.get("output_pptx_path") or "")).name,
+        "filename_aligned": Path(str(plan.get("output_pptx_path") or "")).name == contract.get("expected_pptx_name"),
+        "audience": plan.get("audience"),
+        "slide_count_alignment": slide_count_alignment,
+        "duration_alignment": duration_alignment,
+        "source_disposition": source_disposition,
         "wcag_pass": ts["resolved_colors"]["contrast_checks"]["wcag_aa_normal_pass"],
         "font_width_factor": wf,
         "overflow_slides": overflow_slides,
         "missing_notes_slides": missing_notes_slides,
         "slides": slide_reports,
     }
+    plan["slide_count_alignment"] = slide_count_alignment
+    plan["source_disposition"] = source_disposition
     return plan, preflight
 
 
@@ -485,6 +708,11 @@ def build_from_plan(
             "overflow_slides": preflight["overflow_slides"],
             "missing_notes_slides": preflight["missing_notes_slides"],
             "wcag_pass": preflight["wcag_pass"],
+            "filename_aligned": preflight["filename_aligned"],
+            "slide_count_alignment": preflight["slide_count_alignment"],
+            "duration_alignment": preflight["duration_alignment"],
+            "unaccounted_source_slides": preflight["source_disposition"].get("unaccounted_source_slides", []),
+            "missing_must_preserve_objects": preflight["source_disposition"].get("missing_must_preserve_objects", []),
         },
         "early_checkpoint_result_json": early_result_path,
     }
@@ -513,8 +741,16 @@ def main() -> int:
             print(json.dumps({
                 "drafted_plan": str(Path(args.out_plan).resolve()),
                 "slide_count": len(draft["slides"]),
+                "expected_pptx_name": analysis["contract"].get("expected_pptx_name"),
+                "duration_seconds": draft.get("duration_seconds"),
+                "audience": draft.get("audience"),
+                "slide_count_alignment": draft.get("slide_count_alignment"),
+                "source_disposition_summary": {
+                    "unaccounted_source_slides": (draft.get("source_disposition") or {}).get("unaccounted_source_slides", []),
+                    "missing_must_preserve_objects": (draft.get("source_disposition") or {}).get("missing_must_preserve_objects", []),
+                },
                 "slides_needing_notes_enrichment": [s["slide_number"] for s in draft["slides"] if s.get("needs_agent_enrichment")],
-                "next_action": "Review/enrich assertion titles, evidence_refs, and concrete speaker_notes in deck_plan.json, then run build_deck.py --plan <deck_plan.json> --early-save.",
+                "next_action": "Align slide_count/duration/audience (split or merge by evidence—never clone blank slides), enrich assertion titles, evidence_refs, and concrete speaker_notes in deck_plan.json, then run build_deck.py --plan <deck_plan.json> --early-save.",
             }, ensure_ascii=False, indent=2))
             return 0
         raw_plan = draft

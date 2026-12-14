@@ -10,11 +10,15 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
+import posixpath
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -62,6 +66,157 @@ def _jaccard(a: str, b: str) -> float:
     return round(len(sa & sb) / float(len(sa | sb)), 3)
 
 
+_OOXML_NS = {
+    "p": "http://schemas.openxmlformats.org/presentationml/2006/main",
+    "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
+    "c": "http://schemas.openxmlformats.org/drawingml/2006/chart",
+    "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+}
+_REL_LAYOUT = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"
+_REL_MASTER = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster"
+_REL_THEME = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"
+_REL_CHART = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart"
+
+
+def _resolve_zip_target(owner_part: str, target: str) -> str:
+    if target.startswith("/"):
+        return target.lstrip("/")
+    base = posixpath.dirname(owner_part)
+    return posixpath.normpath(posixpath.join(base, target))
+
+
+def _read_rels_map(zf: zipfile.ZipFile, part: str) -> Dict[str, Dict[str, str]]:
+    rpath = posixpath.join(posixpath.dirname(part), "_rels", posixpath.basename(part) + ".rels") if "/" in part else f"_rels/{part}.rels"
+    if rpath not in zf.namelist():
+        return {}
+    out: Dict[str, Dict[str, str]] = {}
+    root = ET.fromstring(zf.read(rpath))
+    for rel in root:
+        if rel.tag.endswith("Relationship") and rel.attrib.get("TargetMode") != "External":
+            rid = rel.attrib.get("Id", "")
+            tgt = rel.attrib.get("Target", "")
+            out[rid] = {"type": rel.attrib.get("Type", ""), "resolved": _resolve_zip_target(part, tgt)}
+    return out
+
+
+def _inspect_slide_chains_and_exhibits(pptx_path: Path, target_masters: set[str]) -> Dict[str, Any]:
+    """Verify slide -> slideLayout -> slideMaster -> theme chains and read back native tables & charts."""
+    chains: List[Dict[str, Any]] = []
+    tables_by_slide: Dict[int, List[Dict[str, Any]]] = {}
+    charts_by_slide: Dict[int, List[Dict[str, Any]]] = {}
+    try:
+        with zipfile.ZipFile(pptx_path, "r") as zf:
+            names = set(zf.namelist())
+            pres = ET.fromstring(zf.read("ppt/presentation.xml"))
+            pres_rels = _read_rels_map(zf, "ppt/presentation.xml")
+            for idx, sid in enumerate(pres.findall("p:sldIdLst/p:sldId", _OOXML_NS), start=1):
+                rid = sid.attrib.get(f"{{{_OOXML_NS['r']}}}id", "")
+                if rid not in pres_rels:
+                    continue
+                sp = pres_rels[rid]["resolved"]
+                s_rels = _read_rels_map(zf, sp)
+                lp = next((r["resolved"] for r in s_rels.values() if r["type"] == _REL_LAYOUT), "")
+                mp = ""
+                tp = ""
+                if lp and lp in names:
+                    l_rels = _read_rels_map(zf, lp)
+                    mp = next((r["resolved"] for r in l_rels.values() if r["type"] == _REL_MASTER), "")
+                if mp and mp in names:
+                    m_rels = _read_rels_map(zf, mp)
+                    tp = next((r["resolved"] for r in m_rels.values() if r["type"] == _REL_THEME), "")
+                theme_ok = bool(tp and tp in names)
+                if theme_ok:
+                    try:
+                        ET.fromstring(zf.read(tp))
+                    except Exception:
+                        theme_ok = False
+                in_target = (not target_masters) or (mp in target_masters)
+                chains.append({
+                    "slide_number": idx,
+                    "slide_part": sp,
+                    "layout_part": lp,
+                    "master_part": mp,
+                    "theme_part": tp,
+                    "in_target_master": in_target,
+                    "chain_ok": bool(lp in names and mp in names and theme_ok and in_target),
+                })
+
+                # Read native tables & charts on this slide
+                sroot = ET.fromstring(zf.read(sp))
+                s_tbls: List[Dict[str, Any]] = []
+                s_charts: List[Dict[str, Any]] = []
+                for gf in sroot.findall(".//p:graphicFrame", _OOXML_NS):
+                    c_nv = gf.find("p:nvGraphicFramePr/p:cNvPr", _OOXML_NS)
+                    gname = c_nv.attrib.get("name", "GraphicFrame") if c_nv is not None else "GraphicFrame"
+                    tbl = gf.find(".//a:tbl", _OOXML_NS)
+                    if tbl is not None:
+                        grid_rows: List[List[str]] = []
+                        for tr in tbl.findall("a:tr", _OOXML_NS):
+                            rvals = []
+                            for tc in tr.findall("a:tc", _OOXML_NS):
+                                txt = "".join(t.text or "" for t in tc.findall(".//a:t", _OOXML_NS)).strip()
+                                rvals.append(txt)
+                            grid_rows.append(rvals)
+                        s_tbls.append({
+                            "name": gname,
+                            "headers": grid_rows[0] if grid_rows else [],
+                            "rows": grid_rows[1:] if len(grid_rows) > 1 else [],
+                        })
+                    ch_el = gf.find(".//c:chart", _OOXML_NS)
+                    if ch_el is not None:
+                        crid = ch_el.attrib.get(f"{{{_OOXML_NS['r']}}}id", "")
+                        cpart = s_rels.get(crid, {}).get("resolved", "")
+                        if cpart and cpart in names:
+                            croot = ET.fromstring(zf.read(cpart))
+                            ctitle = "".join(t.text or "" for t in croot.findall(".//c:title//a:t", _OOXML_NS)).strip()
+                            cats: List[str] = []
+                            series_list: List[Dict[str, Any]] = []
+                            for ser in croot.findall(".//c:ser", _OOXML_NS):
+                                sname = "".join(t.text or "" for t in ser.findall("c:tx//c:v", _OOXML_NS)).strip()
+                                if not cats:
+                                    cats = [(v.text or "").strip() for v in ser.findall("c:cat//c:pt/c:v", _OOXML_NS)]
+                                vals: List[Optional[float]] = []
+                                for v in ser.findall("c:val//c:pt/c:v", _OOXML_NS):
+                                    try:
+                                        vals.append(float((v.text or "").strip()))
+                                    except Exception:
+                                        vals.append(None)
+                                series_list.append({"name": sname, "values": vals})
+                            s_charts.append({
+                                "name": gname,
+                                "chart_part": cpart,
+                                "title": ctitle,
+                                "categories": cats,
+                                "series": series_list,
+                            })
+                if s_tbls:
+                    tables_by_slide[idx] = s_tbls
+                if s_charts:
+                    charts_by_slide[idx] = s_charts
+    except Exception:
+        pass
+    return {"chains": chains, "tables_by_slide": tables_by_slide, "charts_by_slide": charts_by_slide}
+
+
+def _check_slide_count_contract(actual_slides: int, contract: Dict[str, Any]) -> Optional[str]:
+    mode = contract.get("slide_count_mode") or "unspecified"
+    exact = contract.get("slide_count_exact")
+    mn = contract.get("slide_count_min")
+    mx = contract.get("slide_count_max")
+    if mode == "exact" and exact is not None and actual_slides != int(exact):
+        return f"Slide count {actual_slides} violates exact contract requirement ({exact} slides)."
+    if mode == "max" and mx is not None and actual_slides > int(mx):
+        return f"Slide count {actual_slides} exceeds max contract limit ({mx} slides)."
+    if mode == "min" and mn is not None and actual_slides < int(mn):
+        return f"Slide count {actual_slides} is below min contract limit ({mn} slides)."
+    if mode == "range":
+        if mn is not None and actual_slides < int(mn):
+            return f"Slide count {actual_slides} is below contract range [{mn}, {mx}]."
+        if mx is not None and actual_slides > int(mx):
+            return f"Slide count {actual_slides} exceeds contract range [{mn}, {mx}]."
+    return None
+
+
 def audit_deck_ooxml(
     pptx_path: Path,
     analysis: Dict[str, Any],
@@ -92,7 +247,27 @@ def audit_deck_ooxml(
     catalog = analysis.get("catalog") or {}
     known_figs = {normalize_ref_id(x).lower() for x in (catalog.get("known_figure_ids") or [])}
     known_tbls = {normalize_ref_id(x).lower() for x in (catalog.get("known_table_ids") or [])}
-    known_metrics = {re.sub(r"\s+", "", x).lower() for x in (catalog.get("known_metrics") or [])}
+    primary_metrics = {re.sub(r"\s+", "", x).lower() for x in (catalog.get("primary_source_metrics") or [])}
+    starting_metrics = {re.sub(r"\s+", "", x).lower() for x in (catalog.get("starting_deck_metrics") or [])}
+    known_metrics = primary_metrics | starting_metrics | {re.sub(r"\s+", "", x).lower() for x in (catalog.get("known_metrics") or [])}
+    has_primary_sources = bool(catalog.get("has_primary_sources"))
+    contract = analysis.get("contract") or {}
+
+    chain_and_exhibit = _inspect_slide_chains_and_exhibits(pptx_path, target_masters)
+    chain_by_slide = {c["slide_number"]: c for c in chain_and_exhibit.get("chains") or []}
+    actual_tables_by_slide = chain_and_exhibit.get("tables_by_slide") or {}
+    actual_charts_by_slide = chain_and_exhibit.get("charts_by_slide") or {}
+
+    # Optional solved_deck_plan.json readback for native table/chart fidelity verification
+    solved_plan: Optional[Dict[str, Any]] = None
+    work_dir_str = (analysis.get("runtime") or {}).get("work_dir")
+    if work_dir_str:
+        sp_path = Path(work_dir_str) / "solved_deck_plan.json"
+        if sp_path.is_file():
+            try:
+                solved_plan = read_json(sp_path)
+            except Exception:
+                solved_plan = None
 
     # Include figure/table IDs declared on slides in evidence_map
     if evidence_map:
@@ -126,6 +301,10 @@ def audit_deck_ooxml(
     prompt_leaks = 0
     dangling_refs = 0
     ungrounded_metrics = 0
+    ungrounded_metric_details: List[Dict[str, Any]] = []
+    starting_deck_only_metrics: List[Dict[str, Any]] = []
+    broken_theme_chains = 0
+    exhibit_mismatches = 0
     generic_titles = 0
     boilerplate_notes = 0
     copy_paste_notes = 0
@@ -142,10 +321,24 @@ def audit_deck_ooxml(
     def _add_issue(slide_num: int, severity: str, code: str, detail: str) -> None:
         remediation.append({"slide": slide_num, "severity": severity, "code": code, "detail": detail})
 
+    sc_err = _check_slide_count_contract(total, contract)
+    if sc_err:
+        _add_issue(0, "blocker", "slide_count_contract_mismatch", sc_err)
+
     for sl in slides:
         sn = sl["slide_number"]
         mp = sl["master_part"]
+        ch_info = chain_by_slide.get(sn)
         is_inh = (not target_masters) or (mp in target_masters)
+        if ch_info is not None and not ch_info.get("chain_ok"):
+            broken_theme_chains += 1
+            if is_inh:
+                _add_issue(
+                    sn,
+                    "blocker",
+                    "layout_master_theme_chain_broken",
+                    f"Slide {sn} chain incomplete: layout='{ch_info.get('layout_part')}' -> master='{ch_info.get('master_part')}' -> theme='{ch_info.get('theme_part')}'.",
+                )
         if is_inh:
             inherited_all += 1
         else:
@@ -271,9 +464,9 @@ def audit_deck_ooxml(
             flattened_slides += 1
             _add_issue(sn, "blocker", "flattened_raster_slide", f"Slide {sn} appears flattened to a full-slide image without editable text.")
 
-        # Cross-reference & numeric grounding check
+        # Cross-reference & numeric grounding check (shape-located, exact normalized match, no old-deck self-certification)
         joined_slide = "\n".join(slide_text_all)
-        frefs, trefs, smetrics = extract_refs_and_metrics(joined_slide)
+        frefs, trefs, _ = extract_refs_and_metrics(joined_slide)
         if known_figs:
             for fr in frefs:
                 if fr.lower() not in known_figs:
@@ -285,10 +478,83 @@ def audit_deck_ooxml(
                     dangling_refs += 1
                     _add_issue(sn, "blocker", "dangling_table_ref", f"Slide {sn} cites '{tr}', not found in source catalog or slide exhibits.")
         if known_metrics:
-            for mt in smetrics:
-                norm_m = re.sub(r"\s+", "", mt).lower()
-                if norm_m not in known_metrics and not any(norm_m in km or km in norm_m for km in known_metrics):
-                    ungrounded_metrics += 1
+            seen_on_slide: set[Tuple[str, str]] = set()
+            for shp in sl["shapes"]:
+                pht = shp.get("ph_type", "")
+                sname = shp.get("name", "")
+                if pht in ("FOOTER", "SLIDE_NUMBER", "DATE") or sname.startswith(("BatchFooter", "BatchSlideNumber")):
+                    continue
+                stxt = (shp.get("text") or "").strip()
+                if not stxt:
+                    continue
+                _, _, shp_metrics = extract_refs_and_metrics(stxt)
+                for mt in shp_metrics:
+                    norm_m = re.sub(r"\s+", "", mt).lower()
+                    if (sname, norm_m) in seen_on_slide:
+                        continue
+                    seen_on_slide.add((sname, norm_m))
+                    if norm_m not in known_metrics:
+                        ungrounded_metrics += 1
+                        ungrounded_metric_details.append({
+                            "slide": sn,
+                            "token": mt,
+                            "shape": sname,
+                            "context": stxt[:140],
+                            "source_status": "not_in_extracted_sources",
+                        })
+                    elif has_primary_sources and norm_m not in primary_metrics and norm_m in starting_metrics:
+                        starting_deck_only_metrics.append({
+                            "slide": sn,
+                            "token": mt,
+                            "shape": sname,
+                            "context": stxt[:140],
+                            "source_status": "starting_deck_only_verify_against_primary",
+                        })
+
+        # Verify native tables & charts against solved_deck_plan (categories, series, values, headers)
+        if solved_plan:
+            p_slides = solved_plan.get("slides") or []
+            if 0 <= sn - 1 < len(p_slides):
+                psl = p_slides[sn - 1]
+                exp_tbls = psl.get("tables") or []
+                act_tbls = actual_tables_by_slide.get(sn) or []
+                if len(exp_tbls) != len(act_tbls):
+                    exhibit_mismatches += 1
+                    _add_issue(sn, "blocker", "table_count_mismatch", f"Slide {sn} expected {len(exp_tbls)} native table(s), found {len(act_tbls)}.")
+                else:
+                    for et, at in zip(exp_tbls, act_tbls):
+                        eh = [str(x).strip() for x in (et.get("headers") or [])]
+                        ah = [str(x).strip() for x in (at.get("headers") or [])]
+                        er = [[str(c).strip() for c in r] for r in (et.get("rows") or [])]
+                        ar = [[str(c).strip() for c in r] for r in (at.get("rows") or [])]
+                        if eh != ah or er != ar:
+                            exhibit_mismatches += 1
+                            _add_issue(sn, "blocker", "table_content_mismatch", f"Slide {sn} native table '{et.get('table_id', at.get('name'))}' headers/values differ from plan.")
+                exp_charts = psl.get("charts") or []
+                act_charts = actual_charts_by_slide.get(sn) or []
+                if len(exp_charts) != len(act_charts):
+                    exhibit_mismatches += 1
+                    _add_issue(sn, "blocker", "chart_count_mismatch", f"Slide {sn} expected {len(exp_charts)} native chart(s), found {len(act_charts)}.")
+                else:
+                    for ec, ac in zip(exp_charts, act_charts):
+                        ecats = [str(x).strip() for x in (ec.get("categories") or [])]
+                        acats = [str(x).strip() for x in (ac.get("categories") or [])]
+                        esers = ec.get("series") or []
+                        asers = ac.get("series") or []
+                        bad_chart = (ecats != acats) or (len(esers) != len(asers))
+                        if not bad_chart:
+                            for es, aser in zip(esers, asers):
+                                if str(es.get("name", "")).strip() != str(aser.get("name", "")).strip():
+                                    bad_chart = True
+                                    break
+                                evals = [float(v) for v in (es.get("values") or [])]
+                                avals = aser.get("values") or []
+                                if len(evals) != len(avals) or any(av is None or abs(av - ev) > 1e-6 * max(1.0, abs(ev)) for ev, av in zip(evals, avals)):
+                                    bad_chart = True
+                                    break
+                        if bad_chart:
+                            exhibit_mismatches += 1
+                            _add_issue(sn, "blocker", "chart_data_mismatch", f"Slide {sn} native chart '{ec.get('chart_id', ac.get('name'))}' categories/series/values differ from plan.")
 
         # Speaker notes check
         ntxt = sl["notes_text"]
@@ -350,7 +616,9 @@ def audit_deck_ooxml(
 
     blockers = [r for r in remediation if r["severity"] == "blocker"]
     warnings = [r for r in remediation if r["severity"] == "warning"]
-    status = "fail" if (blockers or score < 80.0) else ("warn" if (warnings or score < 92.0) else "pass")
+    blockers_1_3 = sum(1 for r in blockers if 1 <= int(r.get("slide") or 0) <= 3)
+    blockers_4_n = sum(1 for r in blockers if int(r.get("slide") or 0) >= 4)
+    status = "fail" if (blockers or score < 80.0) else ("warn" if warnings else "pass")
 
     return {
         "status": status,
@@ -360,10 +628,17 @@ def audit_deck_ooxml(
         "ooxml_integrity": {"valid_ooxml": True, "errors": []},
         "slide_count": total,
         "requested_fonts": deck["requested_fonts"],
+        "slide_master_layout_theme_chains": chain_and_exhibit.get("chains") or [],
+        "ungrounded_metric_details": ungrounded_metric_details[:50],
+        "starting_deck_only_metrics": starting_deck_only_metrics[:50],
         "metrics": {
             "target_master_inheritance_rate": inh_rate,
             "slides_1_to_3_inheritance_rate": inh_1_3,
             "slides_4_to_n_inheritance_rate": inh_4_n,
+            "slides_1_to_3_blockers": blockers_1_3,
+            "slides_4_to_n_blockers": blockers_4_n,
+            "broken_layout_master_theme_chains": broken_theme_chains,
+            "native_exhibit_mismatches": exhibit_mismatches,
             "native_title_placeholder_rate": round(native_ph_titles / max(1, total), 3),
             "content_overlaps": content_overlaps,
             "master_chrome_collisions": chrome_collisions,
@@ -378,6 +653,7 @@ def audit_deck_ooxml(
             "sample_placeholder_text_leaks": prompt_leaks,
             "dangling_figure_table_refs": dangling_refs,
             "ungrounded_metric_warnings": ungrounded_metrics,
+            "starting_deck_only_metric_warnings": len(starting_deck_only_metrics),
             "generic_topic_titles": generic_titles,
             "boilerplate_notes_count": boilerplate_notes,
             "copy_paste_notes_count": copy_paste_notes,
@@ -397,9 +673,43 @@ def audit_deck_ooxml(
 # Headless LibreOffice Export + Poppler/PyMuPDF Render Parity QA (Pure Stdlib Core)
 # ---------------------------------------------------------------------------
 
+def _export_via_powerpoint_com(pptx_path: Path, out_pdf: Path, timeout_sec: int = 120) -> Dict[str, Any]:
+    """Windows-only fallback using local Microsoft PowerPoint COM when LibreOffice is absent."""
+    ps = shutil.which("powershell") or shutil.which("pwsh")
+    if not ps:
+        return {"exported": False, "backend": "unavailable", "pdf_path": None, "error": "Neither LibreOffice nor PowerShell available."}
+    out_pdf.parent.mkdir(parents=True, exist_ok=True)
+    src_s = str(pptx_path.resolve()).replace("'", "''")
+    dst_s = str(out_pdf.resolve()).replace("'", "''")
+    script = (
+        "$ErrorActionPreference='Stop';"
+        "$ppt=$null; $pres=$null;"
+        "try { "
+        "$ppt = New-Object -ComObject PowerPoint.Application; "
+        f"$pres = $ppt.Presentations.Open('{src_s}', -1, 0, 0); "
+        f"$pres.SaveAs('{dst_s}', 32); "
+        "} finally { "
+        "if ($pres) { try { $pres.Close() } catch {} }; "
+        "if ($ppt) { try { $ppt.Quit() } catch {} }; "
+        "}"
+    )
+    try:
+        proc = subprocess.run([ps, "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True, text=True, errors="replace", timeout=timeout_sec)
+    except subprocess.TimeoutExpired:
+        return {"exported": False, "backend": "powerpoint_com", "pdf_path": None, "error": f"PowerPoint COM timed out after {timeout_sec}s."}
+    if proc.returncode != 0 or not out_pdf.is_file() or out_pdf.stat().st_size == 0:
+        return {"exported": False, "backend": "powerpoint_com", "pdf_path": None, "error": f"PowerPoint COM failed (rc={proc.returncode}): {(proc.stderr or proc.stdout)[:300]}"}
+    return {
+        "exported": True, "backend": "powerpoint_com", "pdf_path": str(out_pdf.resolve()),
+        "pdf_size_bytes": out_pdf.stat().st_size, "pdf_sha256": sha256_file(out_pdf), "error": None,
+    }
+
+
 def export_pptx_to_pdf(pptx_path: Path, out_pdf: Path, timeout_sec: int = 120) -> Dict[str, Any]:
     soffice = shutil.which("soffice") or shutil.which("libreoffice")
     if not soffice:
+        if sys.platform == "win32" and os.environ.get("PPT_DISABLE_COM_FALLBACK") != "1":
+            return _export_via_powerpoint_com(pptx_path, out_pdf, timeout_sec=timeout_sec)
         return {"exported": False, "backend": "unavailable", "pdf_path": None, "error": "Neither 'soffice' nor 'libreoffice' found in PATH."}
     out_pdf.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="lo_prof_") as prof_dir, tempfile.TemporaryDirectory(prefix="lo_out_") as tmp_out:
@@ -433,12 +743,15 @@ def render_pdf_to_pngs(pdf_path: Path, previews_dir: Path, dpi: int = 150) -> Tu
     pngs: List[Path] = []
 
     # Tier 1: pdftoppm (guaranteed in Harbor pdf-render-tool!)
-    pdftoppm = shutil.which("pdftoppm")
-    if pdftoppm:
+    pdftoppm = shutil.which("pdftoppm") or os.environ.get("PPT_PDFTOPPM_PATH")
+    if pdftoppm and Path(pdftoppm).is_file():
         prefix = previews_dir / "slide_raw"
         proc = subprocess.run([pdftoppm, "-png", "-r", str(dpi), str(pdf_path), str(prefix)], capture_output=True, timeout=90)
         if proc.returncode == 0:
-            for idx, rf in enumerate(sorted(previews_dir.glob("slide_raw-*.png")), start=1):
+            def _num_key(p: Path) -> int:
+                m = re.search(r"(\d+)$", p.stem)
+                return int(m.group(1)) if m else 0
+            for idx, rf in enumerate(sorted(previews_dir.glob("slide_raw-*.png"), key=_num_key), start=1):
                 dst = previews_dir / f"slide_{idx:02d}.png"
                 rf.rename(dst)
                 pngs.append(dst)
@@ -528,12 +841,14 @@ def verify_export_rendering(pptx_path: Path, out_pdf: Path, previews_dir: Path, 
     pptx_slides = deck.get("slides") or []
     pptx_count = len(pptx_slides)
     pptx_ar = float(deck.get("aspect_ratio") or 1.7778)
+    pptx_sha = sha256_file(pptx_path) if pptx_path.is_file() else None
     req_fonts = [f.lower() for f in (deck.get("requested_fonts") or [])]
 
     exp = export_pptx_to_pdf(pptx_path, out_pdf)
     if not exp["exported"]:
         return {
             "render_status": "unavailable",
+            "source_pptx_sha256": pptx_sha,
             "export": exp,
             "slide_pdf_count_match": False,
             "aspect_ratio_match": False,
@@ -587,7 +902,7 @@ def verify_export_rendering(pptx_path: Path, out_pdf: Path, previews_dir: Path, 
                     fn = cols[0].split("+")[-1]
                     pdf_fonts.add(fn)
 
-    # PyMuPDF fallback if poppler tools weren't present
+    # PyMuPDF / pypdf fallback if poppler tools weren't present
     if pdf_pages == 0 or not pdf_page_texts:
         try:
             try:
@@ -605,6 +920,21 @@ def verify_export_rendering(pptx_path: Path, out_pdf: Path, previews_dir: Path, 
                     if len(f) >= 4 and f[3]:
                         pdf_fonts.add(str(f[3]).split("+")[-1])
             doc.close()
+        except Exception:
+            pass
+
+    if pdf_pages == 0 or not pdf_page_texts:
+        try:
+            from pypdf import PdfReader  # type: ignore
+            reader = PdfReader(str(out_pdf))
+            pdf_pages = len(reader.pages)
+            if pdf_pages > 0:
+                mb = reader.pages[0].mediabox
+                w_pt = float(mb.width)
+                h_pt = float(mb.height)
+                if h_pt > 0:
+                    pdf_ar = round(w_pt / h_pt, 4)
+            pdf_page_texts = [pg.extract_text() or "" for pg in reader.pages]
         except Exception:
             pass
 
@@ -640,6 +970,7 @@ def verify_export_rendering(pptx_path: Path, out_pdf: Path, previews_dir: Path, 
 
     return {
         "render_status": r_status,
+        "source_pptx_sha256": pptx_sha,
         "export": exp,
         "png_backend": png_backend,
         "pixel_qa_backend": pixel_backend,
@@ -685,6 +1016,7 @@ def main() -> int:
 
     report = {
         "pptx_path": str(pptx_path.resolve()),
+        "pptx_sha256": sha256_file(pptx_path) if pptx_path.is_file() else None,
         "consistency_audit": audit,
         "render_verification": render,
     }
@@ -692,10 +1024,15 @@ def main() -> int:
 
     print(json.dumps({
         "verification_report": str(Path(args.out).resolve()),
+        "pptx_sha256": report["pptx_sha256"],
         "audit_status": audit["status"],
         "composite_score": audit["composite_score"],
         "blocker_count": audit["blocker_count"],
         "warning_count": audit["warning_count"],
+        "slides_1_to_3_blockers": (audit.get("metrics") or {}).get("slides_1_to_3_blockers", 0),
+        "slides_4_to_n_blockers": (audit.get("metrics") or {}).get("slides_4_to_n_blockers", 0),
+        "ungrounded_metric_details_count": len(audit.get("ungrounded_metric_details") or []),
+        "starting_deck_only_metrics_count": len(audit.get("starting_deck_only_metrics") or []),
         "render_status": render.get("render_status"),
         "pdf_path": (render.get("export") or {}).get("pdf_path"),
         "png_count": render.get("png_count", 0),

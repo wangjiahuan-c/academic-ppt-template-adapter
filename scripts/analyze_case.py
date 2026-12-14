@@ -309,89 +309,509 @@ def classify_input_assets(input_dir: Path, case_data: Dict[str, Any]) -> Dict[st
     }
 
 
-def extract_constraints_and_contract(case_data: Dict[str, Any], task_md: str) -> Dict[str, Any]:
+WORKORDER_HINTS = ("workorder", "work_order", "work-order", "brief", "spec", "order", "instruction", "requirement", "rubric", "prompt", "contract", "工单", "要求", "规范")
+
+
+def _discover_and_load_workorders(input_dir: Path, case_data: Dict[str, Any], task_md: str) -> List[Dict[str, Any]]:
+    """Discover and read explicitly referenced or input-directory workorder/brief files."""
+    candidates: List[Tuple[int, str, Path]] = []
+    seen: set[str] = set()
+
+    def _add(priority: int, ref_source: str, p: Path) -> None:
+        if not p.is_file():
+            return
+        rp = str(p.resolve())
+        if rp in seen:
+            return
+        if p.name.lower() in ("case.json", "task.md"):
+            return
+        if p.suffix.lower() not in (".json", ".md", ".txt", ".yaml", ".yml"):
+            return
+        seen.add(rp)
+        candidates.append((priority, ref_source, p))
+
+    def _resolve_rel(raw: str) -> Optional[Path]:
+        s = raw.strip().strip("`'\"()[]")
+        if not s or len(s) > 260:
+            return None
+        p = Path(s)
+        if p.is_file():
+            return p
+        c = input_dir / s.lstrip("/")
+        if c.is_file():
+            return c
+        return None
+
+    # Priority 1: explicitly referenced in case.json
+    def _walk_case(obj: Any, pk: str = "") -> None:
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                _walk_case(v, f"{pk}.{k}" if pk else str(k))
+        elif isinstance(obj, list):
+            for it in obj:
+                _walk_case(it, pk)
+        elif isinstance(obj, str):
+            rp = _resolve_rel(obj)
+            if rp is not None:
+                _add(1, f"case.json:{pk}", rp)
+
+    _walk_case(case_data)
+
+    # Priority 2: explicitly referenced in task.md
+    for tok in re.findall(r"[\w\-./]+\.(?:json|md|txt|yaml|yml)", task_md, re.IGNORECASE):
+        rp = _resolve_rel(tok)
+        if rp is not None:
+            _add(2, "task.md", rp)
+
+    # Priority 3: workorder-like filenames inside input_dir
+    if input_dir.exists():
+        for fp in sorted(input_dir.rglob("*")):
+            if not fp.is_file():
+                continue
+            rel_l = str(fp.relative_to(input_dir)).replace("\\", "/").lower()
+            if any(h in rel_l for h in WORKORDER_HINTS):
+                _add(3, "input_dir_scan", fp)
+
+    workorders: List[Dict[str, Any]] = []
+    for prio, ref_src, fp in sorted(candidates, key=lambda x: (x[0], str(x[2]))):
+        rel = str(fp.relative_to(input_dir)).replace("\\", "/") if input_dir.exists() and str(fp.resolve()).startswith(str(input_dir.resolve())) else fp.name
+        raw_text = fp.read_text(encoding="utf-8", errors="replace")
+        parsed: Optional[Dict[str, Any]] = None
+        fmt = fp.suffix.lower().lstrip(".")
+        if fmt == "json":
+            try:
+                obj = json.loads(raw_text)
+                if isinstance(obj, dict):
+                    parsed = obj
+            except Exception:
+                parsed = None
+        workorders.append({
+            "source_path": str(fp.resolve()),
+            "rel_path": rel,
+            "referenced_by": ref_src,
+            "priority": prio,
+            "format": fmt,
+            "parsed": parsed,
+            "raw_text": raw_text[:8000],
+        })
+    return workorders
+
+
+def _normalize_schema_type(raw_type: Any) -> Optional[str]:
+    if not isinstance(raw_type, str) or not raw_type.strip():
+        return None
+    tl = raw_type.strip().lower()
+    mapping = {
+        "int": "integer",
+        "integer": "integer",
+        "float": "number",
+        "double": "number",
+        "number": "number",
+        "str": "string",
+        "string": "string",
+        "bool": "boolean",
+        "boolean": "boolean",
+        "list": "array",
+        "array": "array",
+        "dict": "object",
+        "object": "object",
+    }
+    return mapping.get(tl, tl)
+
+
+def _extract_slide_constraint_from_dict(d: Dict[str, Any], src_label: str) -> Optional[Dict[str, Any]]:
+    if not isinstance(d, dict):
+        return None
+    if d.get("exact_slides") is not None or d.get("slide_count") is not None or d.get("target_slides") is not None:
+        key = "exact_slides" if d.get("exact_slides") is not None else ("slide_count" if d.get("slide_count") is not None else "target_slides")
+        val = d[key]
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            n = int(val)
+            return {"mode": "exact", "exact": n, "min": n, "max": n, "target": n, "source": f"{src_label}:{key}"}
+        if isinstance(val, dict):
+            mn = val.get("min")
+            mx = val.get("max")
+            ex = val.get("exact")
+            if ex is not None:
+                return {"mode": "exact", "exact": int(ex), "min": int(ex), "max": int(ex), "target": int(ex), "source": f"{src_label}:{key}.exact"}
+            if mn is not None and mx is not None:
+                return {"mode": "range", "exact": None, "min": int(mn), "max": int(mx), "target": int(mx), "source": f"{src_label}:{key}"}
+            if mx is not None:
+                return {"mode": "max", "exact": None, "min": None, "max": int(mx), "target": int(mx), "source": f"{src_label}:{key}.max"}
+    if d.get("max_slides") is not None or d.get("slide_limit") is not None or d.get("max_slide_count") is not None:
+        key = "max_slides" if d.get("max_slides") is not None else ("slide_limit" if d.get("slide_limit") is not None else "max_slide_count")
+        mx = int(d[key])
+        mn = int(d["min_slides"]) if d.get("min_slides") is not None else None
+        mode = "range" if mn is not None else "max"
+        return {"mode": mode, "exact": None, "min": mn, "max": mx, "target": mx, "source": f"{src_label}:{key}"}
+    if d.get("min_slides") is not None:
+        mn = int(d["min_slides"])
+        return {"mode": "min", "exact": None, "min": mn, "max": None, "target": mn, "source": f"{src_label}:min_slides"}
+    return None
+
+
+def _extract_slide_constraint_from_text(text: str, src_label: str) -> Optional[Dict[str, Any]]:
+    if not text:
+        return None
+    m_range = re.search(r"(\d{1,2})\s*(?:[-–~到至]|to)\s*(\d{1,2})\s*(?:slides?|页|张)", text, re.IGNORECASE)
+    if m_range:
+        lo, hi = int(m_range.group(1)), int(m_range.group(2))
+        if 2 <= lo <= hi <= 50:
+            return {"mode": "range", "exact": None, "min": lo, "max": hi, "target": hi, "source": f"{src_label}:text_range"}
+    m_max = re.search(r"(?:at\s+most|up\s+to|no\s+more\s+than|max(?:imum)?|<=|≤|最多|不超过|至多)\s*(\d{1,2})\s*(?:slides?|页|张)", text, re.IGNORECASE)
+    if m_max:
+        mx = int(m_max.group(1))
+        if 2 <= mx <= 50:
+            return {"mode": "max", "exact": None, "min": None, "max": mx, "target": mx, "source": f"{src_label}:text_max"}
+    m_ex = re.search(r"(?:exact(?:ly)?\s+)?(\d{1,2})\s*[-\s]?(?:slides?|页|张)", text, re.IGNORECASE)
+    if m_ex:
+        n = int(m_ex.group(1))
+        if 2 <= n <= 50:
+            return {"mode": "exact", "exact": n, "min": n, "max": n, "target": n, "source": f"{src_label}:text_exact"}
+    return None
+
+
+def _extract_duration_from_dict(d: Dict[str, Any], src_label: str) -> Optional[Dict[str, Any]]:
+    if not isinstance(d, dict):
+        return None
+    for k in ("duration_seconds", "time_limit_seconds", "talk_seconds", "total_seconds"):
+        if d.get(k) is not None and isinstance(d[k], (int, float)) and not isinstance(d[k], bool):
+            sec = int(round(float(d[k])))
+            return {"seconds": sec, "minutes": round(sec / 60.0, 2), "unit": "seconds", "source": f"{src_label}:{k}"}
+    for k in ("duration_minutes", "time_limit_minutes", "talk_minutes", "duration_min"):
+        if d.get(k) is not None and isinstance(d[k], (int, float)) and not isinstance(d[k], bool):
+            mins = float(d[k])
+            return {"seconds": int(round(mins * 60)), "minutes": round(mins, 2), "unit": "minutes", "source": f"{src_label}:{k}"}
+    return None
+
+
+def _extract_duration_from_text(text: str, src_label: str) -> Optional[Dict[str, Any]]:
+    if not text:
+        return None
+    m_sec = re.search(r"(\d{2,4})\s*[-\s]?(?:seconds?|secs?|秒)", text, re.IGNORECASE)
+    if m_sec:
+        sec = int(m_sec.group(1))
+        if 30 <= sec <= 7200:
+            return {"seconds": sec, "minutes": round(sec / 60.0, 2), "unit": "seconds", "source": f"{src_label}:text_seconds"}
+    m_min = re.search(r"(\d{1,2}(?:\.\d+)?)\s*[-\s]?(?:minutes?|mins?|分钟)", text, re.IGNORECASE)
+    if m_min:
+        mins = float(m_min.group(1))
+        if 1 <= mins <= 120:
+            return {"seconds": int(round(mins * 60)), "minutes": round(mins, 2), "unit": "minutes", "source": f"{src_label}:text_minutes"}
+    return None
+
+
+def extract_constraints_and_contract(
+    case_data: Dict[str, Any],
+    task_md: str,
+    workorders: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    workorders = workorders or []
     oc = case_data.get("output_contract") or case_data.get("expected_outputs") or {}
     req_keys: List[str] = []
-    expected_pptx: Optional[str] = None
-    expected_pdf: Optional[str] = None
+    opt_keys: List[str] = []
+    field_specs: Dict[str, Dict[str, Any]] = {}
+    req_files: List[str] = []
+    opt_files: List[str] = []
 
-    def _scan_filenames(val: Any) -> None:
-        nonlocal expected_pptx, expected_pdf
-        if isinstance(val, str):
-            for tok in re.findall(r"[\w\-./]+\.(?:pptx|pdf)", val, re.IGNORECASE):
-                name = Path(tok).name
-                if name.lower().endswith(".pptx") and not expected_pptx:
-                    expected_pptx = name
-                elif name.lower().endswith(".pdf") and not expected_pdf:
-                    expected_pdf = name
-        elif isinstance(val, dict):
-            for v in val.values():
-                _scan_filenames(v)
+    def _register_field(name: str, required: bool, ftype: Optional[str], src: str) -> None:
+        if not name:
+            return
+        cur = field_specs.get(name)
+        if cur is None:
+            field_specs[name] = {"required": required, "type": ftype, "source": src}
+        else:
+            cur["required"] = bool(cur["required"] or required)
+            if ftype and not cur.get("type"):
+                cur["type"] = ftype
+        if required:
+            if name not in req_keys:
+                req_keys.append(name)
+            if name in opt_keys:
+                opt_keys.remove(name)
+        elif name not in req_keys and name not in opt_keys:
+            opt_keys.append(name)
+
+    def _register_files(val: Any, target_list: List[str]) -> None:
+        if isinstance(val, str) and val.strip():
+            fn = Path(val.strip()).name
+            if fn not in target_list:
+                target_list.append(fn)
         elif isinstance(val, list):
-            for v in val:
-                _scan_filenames(v)
+            for it in val:
+                if isinstance(it, str) and it.strip():
+                    fn = Path(it.strip()).name
+                    if fn not in target_list:
+                        target_list.append(fn)
+                elif isinstance(it, dict) and (it.get("path") or it.get("filename") or it.get("name")):
+                    fn = Path(str(it.get("path") or it.get("filename") or it.get("name"))).name
+                    if fn not in target_list:
+                        target_list.append(fn)
+        elif isinstance(val, dict):
+            for k, v in val.items():
+                if isinstance(v, str) and "." in Path(v).name:
+                    fn = Path(v).name
+                    if fn not in target_list:
+                        target_list.append(fn)
+                elif isinstance(v, dict) and (v.get("path") or v.get("filename")):
+                    fn = Path(str(v.get("path") or v.get("filename"))).name
+                    if fn not in target_list:
+                        target_list.append(fn)
 
     if isinstance(oc, dict):
+        explicit_req_set: set[str] = set()
         for klist in ("required_fields", "result_json_fields", "required"):
             if isinstance(oc.get(klist), list):
-                req_keys.extend(str(x) for x in oc[klist])
+                for x in oc[klist]:
+                    sx = str(x)
+                    explicit_req_set.add(sx)
+                    _register_field(sx, True, None, f"case.json:output_contract.{klist}")
+        for klist in ("optional_fields", "optional"):
+            if isinstance(oc.get(klist), list):
+                for x in oc[klist]:
+                    _register_field(str(x), False, None, f"case.json:output_contract.{klist}")
         for kdict in ("fields", "properties"):
-            if isinstance(oc.get(kdict), dict):
-                req_keys.extend(str(k) for k in oc[kdict].keys())
-            elif isinstance(oc.get(kdict), list):
-                for it in oc[kdict]:
+            raw_spec = oc.get(kdict)
+            if isinstance(raw_spec, dict):
+                for fname, fmeta in raw_spec.items():
+                    if isinstance(fmeta, dict):
+                        ftype = _normalize_schema_type(fmeta.get("type"))
+                        is_req = fmeta.get("required")
+                        if is_req is None:
+                            is_req = (fname in explicit_req_set) if explicit_req_set else True
+                        _register_field(str(fname), bool(is_req), ftype, f"case.json:output_contract.{kdict}.{fname}")
+                    elif isinstance(fmeta, str):
+                        ftype = _normalize_schema_type(fmeta)
+                        is_req = (fname in explicit_req_set) if explicit_req_set else True
+                        _register_field(str(fname), bool(is_req), ftype, f"case.json:output_contract.{kdict}.{fname}")
+                    else:
+                        _register_field(str(fname), True, None, f"case.json:output_contract.{kdict}.{fname}")
+            elif isinstance(raw_spec, list):
+                for it in raw_spec:
                     if isinstance(it, str):
-                        req_keys.append(it)
+                        _register_field(it, True, None, f"case.json:output_contract.{kdict}")
                     elif isinstance(it, dict) and it.get("name"):
-                        req_keys.append(str(it["name"]))
-        skip = {"required_fields", "fields", "result_json_fields", "properties", "required", "type", "description", "files", "artifacts", "required_files"}
-        for k in oc.keys():
+                        _register_field(
+                            str(it["name"]),
+                            bool(it.get("required", True)),
+                            _normalize_schema_type(it.get("type")),
+                            f"case.json:output_contract.{kdict}.{it['name']}",
+                        )
+        for fk in ("required_files", "expected_files", "files"):
+            if oc.get(fk) is not None:
+                _register_files(oc.get(fk), req_files)
+        for fk in ("optional_files",):
+            if oc.get(fk) is not None:
+                _register_files(oc.get(fk), opt_files)
+        skip = {
+            "required_fields", "optional_fields", "fields", "result_json_fields",
+            "properties", "required", "optional", "type", "description",
+            "files", "artifacts", "required_files", "optional_files", "expected_files",
+        }
+        for k, v in oc.items():
             if k not in skip:
-                req_keys.append(str(k))
-        _scan_filenames(oc)
+                ftype = _normalize_schema_type(v.get("type")) if isinstance(v, dict) else None
+                _register_field(str(k), True, ftype, f"case.json:output_contract.{k}")
     elif isinstance(oc, list):
         for it in oc:
             if isinstance(it, str):
-                req_keys.append(it)
+                _register_field(it, True, None, "case.json:output_contract")
             elif isinstance(it, dict) and it.get("name"):
-                req_keys.append(str(it["name"]))
-        _scan_filenames(oc)
+                _register_field(str(it["name"]), bool(it.get("required", True)), _normalize_schema_type(it.get("type")), "case.json:output_contract")
 
-    # Also scan task.md for explicit /app/output/<name>.pptx mentions
+    # Collect candidates across sources with explicit provenance and conflict checking
+    constraint_sources: Dict[str, str] = {}
+    constraint_conflicts: List[Dict[str, Any]] = []
+
+    def _pick_first_and_record_conflicts(field_name: str, items: List[Tuple[Any, str]], norm_fn=lambda x: x) -> Tuple[Any, Optional[str]]:
+        valid = [(v, s) for v, s in items if v is not None and v != ""]
+        if not valid:
+            return None, None
+        chosen_val, chosen_src = valid[0]
+        chosen_norm = norm_fn(chosen_val)
+        distinct = [(chosen_val, chosen_src)]
+        seen_norms = {chosen_norm}
+        for v, s in valid[1:]:
+            nv = norm_fn(v)
+            if nv not in seen_norms:
+                seen_norms.add(nv)
+                distinct.append((v, s))
+        if len(distinct) > 1:
+            constraint_conflicts.append({
+                "field": field_name,
+                "chosen_value": chosen_val,
+                "chosen_source": chosen_src,
+                "alternatives": [{"value": v, "source": s} for v, s in distinct[1:]],
+                "resolution": "priority_order",
+            })
+        constraint_sources[field_name] = chosen_src
+        return chosen_val, chosen_src
+
+    pptx_cands: List[Tuple[str, str]] = []
+    pdf_cands: List[Tuple[str, str]] = []
+    slide_cands: List[Tuple[Dict[str, Any], str]] = []
+    dur_cands: List[Tuple[Dict[str, Any], str]] = []
+    aud_cands: List[Tuple[str, str]] = []
+    lang_cands: List[Tuple[str, str]] = []
+    notes_req_cands: List[Tuple[bool, str]] = []
+
+    def _scan_filenames_into(val: Any, src_lbl: str) -> None:
+        if isinstance(val, str):
+            for tok in re.findall(r"[\w\-./]+\.(?:pptx|pdf)", val, re.IGNORECASE):
+                name = Path(tok).name
+                if name.lower().endswith(".pptx"):
+                    pptx_cands.append((name, src_lbl))
+                elif name.lower().endswith(".pdf"):
+                    pdf_cands.append((name, src_lbl))
+        elif isinstance(val, dict):
+            for k, v in val.items():
+                if k.lower() in ("starting_deck", "target_template", "template", "input_pptx", "source_pptx", "paper", "paper_pdf", "source_pdf"):
+                    continue
+                _scan_filenames_into(v, f"{src_lbl}.{k}")
+        elif isinstance(val, list):
+            for v in val:
+                _scan_filenames_into(v, src_lbl)
+
+    # Source 1: case.json
+    _scan_filenames_into(oc, "case.json:output_contract")
+    for k in ("output_filename", "expected_pptx_name", "output_pptx"):
+        if isinstance(case_data.get(k), str) and case_data[k].lower().endswith(".pptx"):
+            pptx_cands.append((Path(case_data[k]).name, f"case.json:{k}"))
+    for k in ("expected_pdf_name", "output_pdf"):
+        if isinstance(case_data.get(k), str) and case_data[k].lower().endswith(".pdf"):
+            pdf_cands.append((Path(case_data[k]).name, f"case.json:{k}"))
+    sc_case = _extract_slide_constraint_from_dict(case_data, "case.json")
+    if sc_case:
+        slide_cands.append((sc_case, sc_case["source"]))
+    dc_case = _extract_duration_from_dict(case_data, "case.json")
+    if dc_case:
+        dur_cands.append((dc_case, dc_case["source"]))
+    if case_data.get("audience") or case_data.get("target_audience"):
+        aud_cands.append((str(case_data.get("audience") or case_data.get("target_audience")), "case.json:audience"))
+    if case_data.get("language") or case_data.get("output_language"):
+        lang_cands.append((str(case_data.get("language") or case_data.get("output_language")), "case.json:language"))
+    if isinstance(case_data.get("require_speaker_notes"), bool):
+        notes_req_cands.append((case_data["require_speaker_notes"], "case.json:require_speaker_notes"))
+
+    # Source 2: explicit & discovered workorders (in priority order)
+    for wo in workorders:
+        wlbl = wo["rel_path"]
+        pd = wo.get("parsed")
+        if isinstance(pd, dict):
+            for k in ("output_filename", "expected_pptx_name", "output_pptx", "pptx_filename"):
+                if isinstance(pd.get(k), str) and pd[k].lower().endswith(".pptx"):
+                    pptx_cands.append((Path(pd[k]).name, f"{wlbl}:{k}"))
+            for k in ("expected_pdf_name", "output_pdf", "pdf_filename"):
+                if isinstance(pd.get(k), str) and pd[k].lower().endswith(".pdf"):
+                    pdf_cands.append((Path(pd[k]).name, f"{wlbl}:{k}"))
+            if pd.get("required_files") is not None:
+                _register_files(pd.get("required_files"), req_files)
+            if pd.get("optional_files") is not None:
+                _register_files(pd.get("optional_files"), opt_files)
+            sc_wo = _extract_slide_constraint_from_dict(pd, wlbl)
+            if sc_wo:
+                slide_cands.append((sc_wo, sc_wo["source"]))
+            dc_wo = _extract_duration_from_dict(pd, wlbl)
+            if dc_wo:
+                dur_cands.append((dc_wo, dc_wo["source"]))
+            if pd.get("audience") or pd.get("target_audience"):
+                aud_cands.append((str(pd.get("audience") or pd.get("target_audience")), f"{wlbl}:audience"))
+            if pd.get("language") or pd.get("output_language"):
+                lang_cands.append((str(pd.get("language") or pd.get("output_language")), f"{wlbl}:language"))
+            if isinstance(pd.get("require_speaker_notes"), bool):
+                notes_req_cands.append((pd["require_speaker_notes"], f"{wlbl}:require_speaker_notes"))
+        else:
+            raw_w = wo.get("raw_text") or ""
+            for m in re.finditer(r"/app/output/([\w\-.]+\.(?:pptx|pdf))", raw_w, re.IGNORECASE):
+                fn = m.group(1)
+                (pptx_cands if fn.lower().endswith(".pptx") else pdf_cands).append((fn, f"{wlbl}:output_path"))
+            sc_wt = _extract_slide_constraint_from_text(raw_w, wlbl)
+            if sc_wt:
+                slide_cands.append((sc_wt, sc_wt["source"]))
+            dc_wt = _extract_duration_from_text(raw_w, wlbl)
+            if dc_wt:
+                dur_cands.append((dc_wt, dc_wt["source"]))
+
+    # Source 3: task.md
     for m in re.finditer(r"/app/output/([\w\-.]+\.(?:pptx|pdf))", task_md, re.IGNORECASE):
         fn = m.group(1)
-        if fn.lower().endswith(".pptx") and not expected_pptx:
-            expected_pptx = fn
-        elif fn.lower().endswith(".pdf") and not expected_pdf:
-            expected_pdf = fn
+        (pptx_cands if fn.lower().endswith(".pptx") else pdf_cands).append((fn, "task.md:/app/output"))
+    sc_tm = _extract_slide_constraint_from_text(task_md, "task.md")
+    if sc_tm:
+        slide_cands.append((sc_tm, sc_tm["source"]))
+    dc_tm = _extract_duration_from_text(task_md, "task.md")
+    if dc_tm:
+        dur_cands.append((dc_tm, dc_tm["source"]))
 
-    dedup_keys: List[str] = []
-    for k in req_keys:
-        if k not in dedup_keys:
-            dedup_keys.append(k)
+    # Check if case_data declares explicit priority order (e.g. ["task.md", "workorder", "case.json"])
+    prio_decl = case_data.get("constraint_priority") or case_data.get("precedence")
+    if isinstance(prio_decl, list) and prio_decl:
+        def _rank(src_str: str) -> int:
+            sl = src_str.lower()
+            for idx, tok in enumerate(prio_decl):
+                if str(tok).lower() in sl:
+                    return idx
+            return len(prio_decl) + 1
+        pptx_cands.sort(key=lambda x: _rank(x[1]))
+        pdf_cands.sort(key=lambda x: _rank(x[1]))
+        slide_cands.sort(key=lambda x: _rank(x[1]))
+        dur_cands.sort(key=lambda x: _rank(x[1]))
+        aud_cands.sort(key=lambda x: _rank(x[1]))
+        lang_cands.sort(key=lambda x: _rank(x[1]))
 
-    combined = json.dumps(case_data, ensure_ascii=False) + "\n" + task_md
-    slide_target = case_data.get("slide_count") or case_data.get("target_slides") or case_data.get("max_slides")
-    if slide_target is None:
-        m = re.search(r"(\d{1,2})\s*(?:slides?|页|张)", combined, re.IGNORECASE)
-        if m and 3 <= int(m.group(1)) <= 40:
-            slide_target = int(m.group(1))
-    duration_min = case_data.get("duration_minutes") or case_data.get("time_limit_minutes")
-    if duration_min is None:
-        m = re.search(r"(\d{1,2})\s*(?:minutes?|mins?|分钟)", combined, re.IGNORECASE)
-        if m and 2 <= int(m.group(1)) <= 90:
-            duration_min = int(m.group(1))
+    expected_pptx, _ = _pick_first_and_record_conflicts("expected_pptx_name", pptx_cands, lambda s: s.lower())
+    expected_pdf, _ = _pick_first_and_record_conflicts("expected_pdf_name", pdf_cands, lambda s: s.lower())
+    slide_constraint, _ = _pick_first_and_record_conflicts(
+        "slide_count",
+        slide_cands,
+        lambda d: (d.get("mode"), d.get("exact"), d.get("min"), d.get("max")),
+    )
+    dur_constraint, _ = _pick_first_and_record_conflicts(
+        "duration_seconds",
+        dur_cands,
+        lambda d: d.get("seconds"),
+    )
+    audience, _ = _pick_first_and_record_conflicts("audience", aud_cands, lambda s: s.strip().lower())
+    language, _ = _pick_first_and_record_conflicts("language", lang_cands, lambda s: s.strip().lower())
+    req_notes_flag, _ = _pick_first_and_record_conflicts("require_speaker_notes", notes_req_cands)
+
+    final_pptx = expected_pptx or "adapted_presentation.pptx"
+    final_pdf = expected_pdf or Path(final_pptx).with_suffix(".pdf").name
+    if "expected_pptx_name" not in constraint_sources:
+        constraint_sources["expected_pptx_name"] = "default"
+    if "expected_pdf_name" not in constraint_sources:
+        constraint_sources["expected_pdf_name"] = "derived_from_pptx"
+
+    if req_notes_flag is True and "speaker_notes.md" not in req_files:
+        req_files.append("speaker_notes.md")
+    if any(f.lower() == "speaker_notes.md" for f in req_files) and req_notes_flag is None:
+        req_notes_flag = True
+        constraint_sources["require_speaker_notes"] = "required_files:speaker_notes.md"
 
     return {
         "case_id": case_data.get("case_id") or case_data.get("id") or "unknown_case",
         "output_contract_raw": oc,
-        "required_result_keys": dedup_keys,
-        "expected_pptx_name": expected_pptx or "adapted_presentation.pptx",
-        "expected_pdf_name": expected_pdf or (Path(expected_pptx).with_suffix(".pdf").name if expected_pptx else "adapted_presentation.pdf"),
-        "slide_count_target": slide_target,
-        "duration_minutes": duration_min,
-        "audience": case_data.get("audience") or case_data.get("target_audience"),
-        "language": case_data.get("language") or case_data.get("output_language"),
+        "required_result_keys": req_keys,
+        "optional_result_keys": opt_keys,
+        "field_specs": field_specs,
+        "required_files": req_files,
+        "optional_files": opt_files,
+        "require_speaker_notes": bool(req_notes_flag) if req_notes_flag is not None else False,
+        "expected_pptx_name": final_pptx,
+        "expected_pdf_name": final_pdf,
+        "slide_count_mode": (slide_constraint or {}).get("mode", "unspecified"),
+        "slide_count_exact": (slide_constraint or {}).get("exact"),
+        "slide_count_min": (slide_constraint or {}).get("min"),
+        "slide_count_max": (slide_constraint or {}).get("max"),
+        "slide_count_target": (slide_constraint or {}).get("target"),
+        "duration_seconds": (dur_constraint or {}).get("seconds"),
+        "duration_minutes": (dur_constraint or {}).get("minutes"),
+        "duration_unit_declared": (dur_constraint or {}).get("unit"),
+        "audience": audience,
+        "language": language,
+        "constraint_sources": constraint_sources,
+        "constraint_conflicts": constraint_conflicts,
+        "workorders_loaded": [w["rel_path"] for w in workorders],
     }
 
 
@@ -723,7 +1143,13 @@ def run_full_analysis(input_dir: Path, work_dir: Path, output_dir: Path, pdf_dpi
     cli_tools = probe_cli_tools()
     fonts_info, font_index = discover_installed_fonts(cli_tools)
     assets = classify_input_assets(input_dir, case_data)
-    contract = extract_constraints_and_contract(case_data, task_md)
+    workorders = _discover_and_load_workorders(input_dir, case_data, task_md)
+    contract = extract_constraints_and_contract(case_data, task_md, workorders=workorders)
+    for conf in contract.get("constraint_conflicts") or []:
+        warnings.append(
+            f"Constraint conflict on '{conf['field']}': chose {conf['chosen_value']!r} ({conf['chosen_source']}) "
+            f"over {[(a['value'], a['source']) for a in conf['alternatives']]}."
+        )
 
     # Case E: generate clean academic master template if no template was supplied
     target_template_path = assets["target_template"]
@@ -763,17 +1189,41 @@ def run_full_analysis(input_dir: Path, work_dir: Path, output_dir: Path, pdf_dpi
         })
 
     data_tables: List[Dict[str, Any]] = []
+    csv_metrics: set[str] = set()
     for dp in assets["data_files"]:
         fp = Path(dp)
         if fp.suffix.lower() in (".csv", ".tsv"):
             try:
                 delim = "\t" if fp.suffix.lower() == ".tsv" else ","
-                with open(fp, "r", encoding="utf-8", errors="replace") as fh:
-                    rows = list(csv.reader(fh, delimiter=delim))[:30]
-                if rows:
-                    data_tables.append({"file_name": fp.name, "source_path": str(fp.resolve()), "headers": rows[0], "preview_rows": rows[1:12], "row_count": len(rows) - 1})
-            except Exception:
-                pass
+                headers: List[str] = []
+                preview_rows: List[List[str]] = []
+                total_data_rows = 0
+                with open(fp, "r", encoding="utf-8", errors="replace", newline="") as fh:
+                    reader = csv.reader(fh, delimiter=delim)
+                    for r_idx, row in enumerate(reader):
+                        if r_idx == 0:
+                            headers = row
+                            continue
+                        if not any(cell.strip() for cell in row):
+                            continue
+                        total_data_rows += 1
+                        if len(preview_rows) < 12:
+                            preview_rows.append(row)
+                        if total_data_rows <= 500:
+                            _, _, r_mt = extract_refs_and_metrics(" ".join(row))
+                            csv_metrics.update(r_mt)
+                if headers or total_data_rows > 0:
+                    data_tables.append({
+                        "file_name": fp.name,
+                        "source_path": str(fp.resolve()),
+                        "headers": headers,
+                        "preview_rows": preview_rows,
+                        "preview_row_count": len(preview_rows),
+                        "preview_truncated": total_data_rows > len(preview_rows),
+                        "row_count": total_data_rows,
+                    })
+            except Exception as exc:
+                warnings.append(f"Failed to parse data table {fp.name}: {exc}")
 
     standalone_images: List[Dict[str, Any]] = []
     for ip in assets["image_files"]:
@@ -781,15 +1231,16 @@ def run_full_analysis(input_dir: Path, work_dir: Path, output_dir: Path, pdf_dpi
         pw, ph, _ = probe_image_file(fp) if fp.suffix.lower() != ".svg" else (None, None, "svg")
         standalone_images.append({"figure_id": fp.stem, "source_path": str(fp.resolve()), "file_name": fp.name, "ext": fp.suffix.lower(), "pixel_width": pw, "pixel_height": ph})
 
-    # Build unified evidence catalog
+    # Build unified evidence catalog separating primary source metrics from starting-deck metrics
     known_figs: set[str] = set()
     known_tbls: set[str] = set()
-    known_metrics: set[str] = set()
+    primary_source_metrics: set[str] = set(csv_metrics)
+    starting_deck_metrics: set[str] = set()
     if starting_deck_data:
         for sl in starting_deck_data["slides"]:
             known_figs.update(sl["figure_refs"])
             known_tbls.update(sl["table_refs"])
-            known_metrics.update(sl["metrics"])
+            starting_deck_metrics.update(sl["metrics"])
             for im in sl["images"]:
                 known_figs.add(im["figure_id"])
             for tb in sl["tables"]:
@@ -799,13 +1250,15 @@ def run_full_analysis(input_dir: Path, work_dir: Path, output_dir: Path, pdf_dpi
             (known_tbls if c["kind"] == "table" else known_figs).add(c["id"])
         for ef in pdf["extracted_figures"]:
             known_figs.add(ef["figure_id"])
-        known_metrics.update(pdf["metrics"])
+        primary_source_metrics.update(pdf["metrics"])
     for td in text_docs:
         known_figs.update(td["figure_refs"])
         known_tbls.update(td["table_refs"])
-        known_metrics.update(td["metrics"])
+        primary_source_metrics.update(td["metrics"])
     for si in standalone_images:
         known_figs.add(si["figure_id"])
+
+    known_metrics = primary_source_metrics | starting_deck_metrics
 
     return {
         "skill": {"name": SKILL_NAME, "version": SKILL_VERSION},
@@ -818,6 +1271,7 @@ def run_full_analysis(input_dir: Path, work_dir: Path, output_dir: Path, pdf_dpi
             "output_dir": str(output_dir.resolve()),
         },
         "contract": contract,
+        "workorders": [{"rel_path": w["rel_path"], "referenced_by": w["referenced_by"], "format": w["format"], "parsed": w["parsed"]} for w in workorders],
         "assets": assets,
         "generated_clean_template": generated_template,
         "python_packages": py_pkgs,
@@ -833,7 +1287,10 @@ def run_full_analysis(input_dir: Path, work_dir: Path, output_dir: Path, pdf_dpi
         "catalog": {
             "known_figure_ids": sorted(known_figs),
             "known_table_ids": sorted(known_tbls),
-            "known_metrics": sorted(known_metrics)[:300],
+            "known_metrics": sorted(known_metrics)[:1000],
+            "primary_source_metrics": sorted(primary_source_metrics)[:1000],
+            "starting_deck_metrics": sorted(starting_deck_metrics)[:1000],
+            "has_primary_sources": bool(pdfs_data or text_docs or data_tables),
         },
         "warnings": warnings,
     }
@@ -873,12 +1330,24 @@ def main() -> int:
         "expected_pptx_name": analysis["contract"]["expected_pptx_name"],
         "expected_pdf_name": analysis["contract"]["expected_pdf_name"],
         "required_result_keys": analysis["contract"]["required_result_keys"],
+        "optional_result_keys": analysis["contract"].get("optional_result_keys", []),
+        "required_files": analysis["contract"].get("required_files", []),
+        "workorders_loaded": analysis["contract"].get("workorders_loaded", []),
         "constraints": {
+            "slide_count_mode": analysis["contract"].get("slide_count_mode"),
+            "slide_count_exact": analysis["contract"].get("slide_count_exact"),
+            "slide_count_min": analysis["contract"].get("slide_count_min"),
+            "slide_count_max": analysis["contract"].get("slide_count_max"),
             "slide_count_target": analysis["contract"]["slide_count_target"],
+            "duration_seconds": analysis["contract"].get("duration_seconds"),
             "duration_minutes": analysis["contract"]["duration_minutes"],
             "audience": analysis["contract"]["audience"],
             "language": analysis["contract"]["language"],
+            "require_speaker_notes": analysis["contract"].get("require_speaker_notes"),
+            "sources": analysis["contract"].get("constraint_sources", {}),
+            "conflicts": analysis["contract"].get("constraint_conflicts", []),
         },
+        "data_tables": [{"file": dt["file_name"], "row_count": dt["row_count"], "preview_row_count": dt["preview_row_count"], "headers": dt["headers"][:12]} for dt in analysis.get("data_tables") or []],
         "template_summary": {
             "path": ts["source_path"],
             "converted_from_potx": ts["converted_from_potx"],
